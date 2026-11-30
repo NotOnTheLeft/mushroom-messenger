@@ -1,0 +1,29 @@
+# Release binaries and downloaded Electron runtimes
+/release/
+*.zip
+*.dmg
+*.exe
+node_modules/
+
+# Keep build sources, exclude caches, generated protocols, profiles and usage data
+/build/*
+!/build/package.py
+!/build/mac-first-launch.command
+!/build/mac-entitlements.plist
+!/build/cloudflared-LICENSE.txt
+__pycache__/
+*.pyc
+
+# Local captures and verification output
+/*.png
+/*.json
+*.log
+
+# Credentials and machine-specific configuration
+.env
+.env.*
+*.pem
+*.p12
+*.key
+.DS_Store
+Thumbs.db
