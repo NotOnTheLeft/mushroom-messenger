@@ -69,14 +69,19 @@ if($oldOwned -or $newOwned){
   New-Item -ItemType Directory -Path $backup -Force|Out-Null
   Copy-Item -LiteralPath $source -Destination (Join-Path $backup 'previous.lnk.backup')
   if(-not $newOwned){Copy-Item -LiteralPath $source -Destination $newPath}
-  $link=$shell.CreateShortcut($newPath)
+  # WScript shortcut saving uses the active code page on some Windows builds.
+  # Save under an ASCII filename, then move using Unicode-aware filesystem APIs.
+  $pendingPath=Join-Path $profileDir 'notification-entry.pending.lnk'
+  Copy-Item -LiteralPath $newPath -Destination $pendingPath -Force
+  $link=$shell.CreateShortcut($pendingPath)
   $link.TargetPath=$exe
   $link.Arguments='--open-inbox'
   $link.WorkingDirectory=Split-Path -Parent $exe
   $link.IconLocation=$exe+',0'
   $link.Description='蘑菇信使'
   $link.Save()
-  SetIdentity $newPath
+  SetIdentity $pendingPath
+  Move-Item -LiteralPath $pendingPath -Destination $newPath -Force
   if((Identity $newPath) -ne $appId){Copy-Item -LiteralPath (Join-Path $backup 'previous.lnk.backup') -Destination $source -Force;exit 1}
   if($oldOwned){Remove-Item -LiteralPath $oldPath}
   $changed=$true
