@@ -9,7 +9,7 @@
   frameId=requestAnimationFrame(frame);
  }
  function open(){initialize();if(!running){running=true;frameId=requestAnimationFrame(frame);}}
- function close(){clearTimeout(natureTimer);natureAudio.stopAll();running=false;if(frameId!==null)cancelAnimationFrame(frameId);frameId=null;if(audio){audio.pause();audio=null;}}
+ function close(){clearTimeout(natureTimer);natureAudio.stopAll(true);running=false;if(frameId!==null)cancelAnimationFrame(frameId);frameId=null;if(audio){audio.pause();audio=null;}}
  $('studioPlay').onclick=play;$('studioStop').onclick=()=>{mode='idle';garden?.cancel();idle?.update(performance.now(),false);$('studioStatus').textContent='已停止。';};$('studioAction').onchange=play;
  $('studioScale').onchange=e=>{canvas.style.width=260*Number(e.target.value)+'px';canvas.style.height=300*Number(e.target.value)+'px';};$('studioApplyScale').onclick=()=>window.messenger.preferences({scale:Number($('studioScale').value)});
  for(const b of document.querySelectorAll('[data-preview-sound]'))b.onclick=()=>{audio?.pause();audio=new Audio(b.dataset.previewSound+'.wav');audio.volume=.4;audio.play().catch(()=>{$('studioStatus').textContent='声音播放失败，请检查输出设备。';});};for(const b of document.querySelectorAll('[data-preview-nature]'))b.onclick=()=>{clearTimeout(natureTimer);audio?.pause();natureAudio.stopAll();if(b.dataset.previewNature==='water'){natureAudio.water(.7);natureTimer=setTimeout(()=>natureAudio.water(0),3000);}else natureAudio.play(b.dataset.previewNature);};$('studioSoundStop').onclick=()=>{clearTimeout(natureTimer);natureAudio.stopAll();audio?.pause();audio=null;};

@@ -42,4 +42,4 @@ canvas.addEventListener('pointerup',end);canvas.addEventListener('pointercancel'
 
 window.addEventListener('messenger-drag-end',e=>{if(!dragging||!press)return;if(e.detail?.moved)press.moved=true;end({screenX:press.x,screenY:press.y,clientX:e.detail?.clientX||0,clientY:e.detail?.clientY||0});});
 
-window.addEventListener('pagehide',()=>{natureAudio.stopAll();clearTimeout(voiceTimer);voice?.pause();window.speechSynthesis?.cancel();});
+window.addEventListener('pagehide',()=>{natureAudio.stopAll(true);clearTimeout(voiceTimer);voice?.pause();window.speechSynthesis?.cancel();});
