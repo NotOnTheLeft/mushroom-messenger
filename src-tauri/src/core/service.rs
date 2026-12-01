@@ -349,7 +349,10 @@ impl Service {
         if let Ok(mut watcher) =
             notify::recommended_watcher(move |event: Result<notify::Event, notify::Error>| {
                 // Reading a rollout must not schedule another scan of itself.
-                if event.map(|v| !matches!(v.kind, notify::EventKind::Access(_))).unwrap_or(false) {
+                if event
+                    .map(|v| !matches!(v.kind, notify::EventKind::Access(_)))
+                    .unwrap_or(false)
+                {
                     let _ = tx.send(json!({"type":"usage-dirty"}));
                 }
             })

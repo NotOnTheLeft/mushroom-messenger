@@ -304,7 +304,9 @@ pub fn scan(
             // Millisecond floating-point timestamps can shift one ULP during a
             // JSON round trip on Windows. Preserve exact ticks for new caches;
             // existing Node caches still use their original mtime field.
-            let mtime_ns = modified.map(|d| d.as_nanos().to_string()).unwrap_or_default();
+            let mtime_ns = modified
+                .map(|d| d.as_nanos().to_string())
+                .unwrap_or_default();
             let old = cache["files"].get(&name).cloned();
             if old
                 .as_ref()

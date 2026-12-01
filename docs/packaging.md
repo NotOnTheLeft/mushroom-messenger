@@ -26,6 +26,10 @@ npm run tauri -- build --target aarch64-apple-darwin --bundles app
 
 ## Rust 兼容性测试
 
+2026-12-01 验证：提交 `b6cbc15aef8b968359d43aabfe21d3b23fc36f67` 的 Windows x64、macOS Apple 芯片与 Intel 构建均通过 55 项原有测试、11 项编译后集成测试、桌宠与收件箱原生启动检查；Mac DMG 已通过签名校验和磁盘映像校验。Windows 成品另外通过本机启动、8 项集成复验、实际登录账号的用量查询和设备日志扫描。测试不包含真实手机传感器、人工音效验收或 Intel Mac 实机。
+
+2.1.0 成品大小：Windows 安装包约 5.9 MiB、便携包约 6.6 MiB、Mac Apple 芯片 DMG 约 8.3 MiB、Intel DMG 约 8.6 MiB。Windows 便携包仅含可执行文件和运行时清单；前端资源及后台均编译进程序。
+
 设置 MUSHROOM_SERVICE_EXE 为编译后的桌面程序路径，运行 `node --test tests/rust-core.integration.cjs tests/native-service.test.cjs`。在 CI 编译独立的 `tests/fixtures/codex-rpc.rs` 并设置 MUSHROOM_FAKE_CODEX 后，还会运行 `tests/rust-account.integration.cjs`，覆盖账号未登录、不支持接口、缺失指标、切换账号和取消查询。测试使用独立临时数据与模拟账号，不请求真实账号，不修改日常 Hooks。
 
 开发回退可设置 MUSHROOM_BACKEND=node、MUSHROOM_NODE_BIN 为本机 Node 路径、MUSHROOM_NODE_SERVICE 为源码中的 src/native-service.cjs 路径。该模式不用于发行包，旧后台和旧安装包可继续作为行为对照。
