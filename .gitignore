@@ -16,6 +16,7 @@ node_modules/
 !/build/prepare-native.py
 !/build/native-smoke.py
 !/build/native-mac-first-launch.command
+!/build/cleanup-native-scratch.py
 __pycache__/
 *.pyc
 

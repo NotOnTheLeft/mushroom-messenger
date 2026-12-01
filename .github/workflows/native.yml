@@ -40,6 +40,7 @@ jobs:
         with:
           workspaces: src-tauri -> target
           cache-on-failure: true
+          key: ${{ matrix.target }}
       - run: npm ci
       - run: node --test tests/*.test.cjs
       - name: Build native Windows application
@@ -86,6 +87,7 @@ jobs:
           set -euo pipefail
           app="src-tauri/target/${{ matrix.target }}/release/bundle/macos/蘑菇信使.app"
           test -d "$app"
+          python build/cleanup-native-scratch.py --target '${{ matrix.target }}'
           /usr/bin/codesign --force --sign - --timestamp=none --entitlements build/mac-entitlements.plist "$app/Contents/Resources/runtime/mushroom-node"
           /usr/bin/codesign --force --sign - --timestamp=none --entitlements build/mac-entitlements.plist "$app"
           /usr/bin/codesign --verify --deep --strict "$app"
