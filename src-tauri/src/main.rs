@@ -1,6 +1,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod core;
 mod hook_bridge;
+#[cfg(windows)]
+mod windows_notifications;
 use serde_json::{json, Value};
 use std::{
     collections::HashMap,
@@ -148,6 +150,20 @@ fn make_menu(app: &tauri::AppHandle, entries: &Value) -> tauri::Result<Menu<taur
     }
     Ok(menu)
 }
+fn menu_checked(menu: &Menu<tauri::Wry>, id: &str) -> bool {
+    fn find(items: Vec<MenuItemKind<tauri::Wry>>, id: &str) -> Option<bool> {
+        for item in items {
+            if let Some(check) = item.as_check_menuitem() {
+                if check.id().as_ref() == id { return check.is_checked().ok(); }
+            }
+            if let MenuItemKind::Submenu(submenu) = item {
+                if let Ok(children) = submenu.items() { if let Some(value) = find(children,id) { return Some(value); } }
+            }
+        }
+        None
+    }
+    menu.items().ok().and_then(|items|find(items,id)).unwrap_or(false)
+}
 fn native_effect(app: tauri::AppHandle, message: Value) {
     let handle = app.clone();
     let _ = app.run_on_main_thread(move || {
@@ -254,6 +270,11 @@ fn native_effect(app: tauri::AppHandle, message: Value) {
                 }
             }
             "notification" => {
+                #[cfg(windows)] {
+                    let title=string(args,"title").to_owned();let body=string(args,"body").to_owned();let id=string(args,"id").to_owned();let profile=legacy_profile();
+                    std::thread::spawn(move||{if let Err(error)=windows_notifications::show(&title,&body,&id,&profile){if let Ok(mut log)=std::fs::OpenOptions::new().create(true).append(true).open(profile.join("windows-notifications.log")){let _=writeln!(log,"Notification error: {}",error.code().0);}}});
+                }
+                #[cfg(not(windows))]
                 let _ = handle
                     .notification()
                     .builder()
@@ -396,6 +417,23 @@ fn legacy_profile() -> PathBuf {
     {
         PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".config/蘑菇信使")
     }
+}
+#[cfg(windows)]
+fn repair_notification_entry(profile: &std::path::Path) {
+    use base64::Engine;
+    use std::os::windows::process::CommandExt;
+    let _=std::fs::write(profile.join("windows-notification-entry.json"),"{\"registered\":false,\"protocolRegistered\":false}");
+    let script = include_str!("../notification-entry.ps1");
+    let bytes: Vec<u8> = script.encode_utf16().flat_map(u16::to_le_bytes).collect();
+    let Ok(exe) = std::env::current_exe() else { return; };
+    let Ok(mut child) = std::process::Command::new(PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_else(||r"C:\Windows".into())).join("System32/WindowsPowerShell/v1.0/powershell.exe"))
+        .args(["-NoProfile", "-NonInteractive", "-EncodedCommand", &base64::engine::general_purpose::STANDARD.encode(bytes)])
+        .env("MUSHROOM_CURRENT_EXE", dunce::simplified(&exe))
+        .env("MUSHROOM_PROFILE", dunce::simplified(profile))
+        .stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null())
+        .creation_flags(0x08000000).spawn() else { return; };
+    for _ in 0..100 { if child.try_wait().ok().flatten().is_some() { return; } std::thread::sleep(std::time::Duration::from_millis(50)); }
+    let _ = child.kill(); let _ = child.wait();
 }
 fn spawn_backend(
     app: &tauri::AppHandle,
@@ -585,18 +623,29 @@ fn main() {
         }
         return;
     }
+    if args.iter().any(|a| a == "--notification-test") {
+        #[cfg(windows)] {
+            if let Err(error)=windows_notifications::show("蘑菇信使 · 通知测试","点击这条测试通知，应打开当前版本的收件箱。此测试不会创建来信或调用模型。","notification-test",&legacy_profile()) {
+                let _=writeln!(std::io::stderr(),"Notification test failed: {}",error.code().0);std::process::exit(1);
+            }
+            let _=writeln!(std::io::stdout(),"{{\"notificationTest\":true}}");
+        }
+        #[cfg(not(windows))] std::process::exit(1);
+        return;
+    }
     let smoke = args.iter().any(|a| a == "--smoke");
+    let open_inbox_requested = args.iter().any(|a| a == "--open-inbox");
     let output = args
         .windows(2)
         .find(|a| a[0] == "--smoke-output")
         .map(|a| PathBuf::from(&a[1]))
         .unwrap_or_else(|| std::env::temp_dir().join("mushroom-native-smoke.json"));
-    let builder=tauri::Builder::default().plugin(tauri_plugin_single_instance::init(|app,_,_|{if let Some(w)=app.get_webview_window("pet"){let _=w.show();}})).plugin(tauri_plugin_dialog::init()).plugin(tauri_plugin_opener::init()).plugin(tauri_plugin_clipboard_manager::init()).plugin(tauri_plugin_notification::init()).invoke_handler(tauri::generate_handler![messenger_request,native_smoke_result])
+    let builder=tauri::Builder::default().plugin(tauri_plugin_single_instance::init(|app,_,_|{if let Some(state)=app.try_state::<NativeState>(){let _=state.backend.send(json!({"type":"request","id":0,"window":"pet","channel":"inbox","args":[],"mode":"send"}));}})).plugin(tauri_plugin_dialog::init()).plugin(tauri_plugin_opener::init()).plugin(tauri_plugin_clipboard_manager::init()).plugin(tauri_plugin_notification::init()).invoke_handler(tauri::generate_handler![messenger_request,native_smoke_result])
  .on_page_load(move|webview,payload|{if smoke&&payload.event()==tauri::webview::PageLoadEvent::Finished{let script=if webview.label()=="pet"{include_str!("../native-smoke-pet.js")}else{include_str!("../native-smoke-inbox.js")};let _=webview.eval(script);}})
- .setup(move|app|{#[cfg(target_os="macos")]app.set_activation_policy(tauri::ActivationPolicy::Accessory);let profile=if smoke{let p=std::env::temp_dir().join(format!("mushroom-smoke-{}",std::process::id()));std::fs::create_dir_all(p.join("empty-codex"))?;std::fs::write(p.join("codex-usage-settings.json"),json!({"root":p.join("empty-codex"),"mode":"device"}).to_string())?;std::fs::write(p.join("postbox.json"),json!({"sessions":{},"letters":[],"preferences":{"sound":false,"voice":false,"notifications":false}}).to_string())?;let listener=std::net::TcpListener::bind("127.0.0.1:0")?;std::env::set_var("MUSHROOM_PORT",listener.local_addr()?.port().to_string());p}else{legacy_profile()};let backend=spawn_backend(app.handle(),&profile)?;app.manage(NativeState{backend,dragging:AtomicBool::new(false),drag_origin:Mutex::new(None),menu:Mutex::new(None),smoke,smoke_output:output.clone(),smoke_reports:Mutex::new(HashMap::new())});
+ .setup(move|app|{#[cfg(target_os="macos")]app.set_activation_policy(tauri::ActivationPolicy::Accessory);let profile=if smoke{let p=std::env::temp_dir().join(format!("mushroom-smoke-{}",std::process::id()));std::fs::create_dir_all(p.join("empty-codex"))?;std::fs::write(p.join("codex-usage-settings.json"),json!({"root":p.join("empty-codex"),"mode":"device"}).to_string())?;std::fs::write(p.join("postbox.json"),json!({"sessions":{},"letters":[],"preferences":{"sound":false,"voice":false,"notifications":false}}).to_string())?;let listener=std::net::TcpListener::bind("127.0.0.1:0")?;std::env::set_var("MUSHROOM_PORT",listener.local_addr()?.port().to_string());p}else{legacy_profile()};#[cfg(windows)]if !smoke{std::fs::create_dir_all(&profile)?;repair_notification_entry(&profile);}let backend=spawn_backend(app.handle(),&profile)?;app.manage(NativeState{backend,dragging:AtomicBool::new(false),drag_origin:Mutex::new(None),menu:Mutex::new(None),smoke,smoke_output:output.clone(),smoke_reports:Mutex::new(HashMap::new())});
  let notification_app=app.handle().clone();let _=app.notification().on_action(move|action|{if action.action_id()=="tap"{if let Some(state)=notification_app.try_state::<NativeState>(){let _=state.backend.send(json!({"type":"request","id":0,"window":"pet","channel":"inbox","args":[],"mode":"send"}));}}});
- TrayIconBuilder::with_id("messenger").icon(tauri::image::Image::from_bytes(include_bytes!("../icons/icon.png"))?).tooltip("蘑菇信使").on_tray_icon_event(|tray,event|{if matches!(event,tauri::tray::TrayIconEvent::DoubleClick{..}){let app=tray.app_handle();if let Some(state)=app.try_state::<NativeState>(){let _=state.backend.send(json!({"type":"tray-event","event":"double-click"}));}}}).on_menu_event(|app,event|{let state=app.state::<NativeState>();let checked=state.menu.lock().unwrap().as_ref().and_then(|m|m.get(&event.id)).and_then(|i|i.as_check_menuitem().and_then(|c|c.is_checked().ok())).unwrap_or(false);let _=state.backend.send(json!({"type":"menu","id":event.id.as_ref(),"checked":checked}));}).build(app)?;
- track_pointer(app.handle().clone());if smoke{let handle=app.handle().clone();std::thread::spawn(move||{std::thread::sleep(Duration::from_secs(45));let state=handle.state::<NativeState>();let reports=state.smoke_reports.lock().unwrap();if reports.len()<2{let _=std::fs::write(&state.smoke_output,json!({"timeout":true,"reports":*reports}).to_string());handle.exit(2);}});}Ok(())})
+ TrayIconBuilder::with_id("messenger").icon(tauri::image::Image::from_bytes(include_bytes!("../icons/icon.png"))?).tooltip("蘑菇信使").on_tray_icon_event(|tray,event|{if matches!(event,tauri::tray::TrayIconEvent::DoubleClick{..}){let app=tray.app_handle();if let Some(state)=app.try_state::<NativeState>(){let _=state.backend.send(json!({"type":"tray-event","event":"double-click"}));}}}).on_menu_event(|app,event|{let state=app.state::<NativeState>();let checked=state.menu.lock().unwrap().as_ref().map(|m|menu_checked(m,event.id.as_ref())).unwrap_or(false);let _=state.backend.send(json!({"type":"menu","id":event.id.as_ref(),"checked":checked}));}).build(app)?;
+ if open_inbox_requested&&!smoke{let state=app.state::<NativeState>();let _=state.backend.send(json!({"type":"request","id":0,"window":"pet","channel":"inbox","args":[],"mode":"send"}));}track_pointer(app.handle().clone());if smoke{let handle=app.handle().clone();std::thread::spawn(move||{std::thread::sleep(Duration::from_secs(45));let state=handle.state::<NativeState>();let reports=state.smoke_reports.lock().unwrap();if reports.len()<2{let _=std::fs::write(&state.smoke_output,json!({"timeout":true,"reports":*reports}).to_string());handle.exit(2);}});}Ok(())})
  .on_window_event(|window,event|{if matches!(event,tauri::WindowEvent::Destroyed){if let Some(state)=window.app_handle().try_state::<NativeState>(){let _=state.backend.send(json!({"type":"closed","window":window.label()}));}}});
     let app = builder
         .build(tauri::generate_context!())

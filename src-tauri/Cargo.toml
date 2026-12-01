@@ -1,6 +1,6 @@
 [package]
 name = "mushroom-messenger"
-version = "2.1.2"
+version = "2.1.3"
 edition = "2021"
 
 [build-dependencies]
@@ -33,6 +33,7 @@ tauri-plugin-notification = "2.8.1"
 tauri-plugin-single-instance = "2"
 
 [target.'cfg(windows)'.dependencies]
+windows = { version = "=0.62.2", features = ["Foundation", "Data_Xml_Dom", "UI_Notifications", "Win32_System_WinRT"] }
 windows-sys = { version = "0.59", features = ["Win32_UI_Input_KeyboardAndMouse"] }
 
 [profile.release]

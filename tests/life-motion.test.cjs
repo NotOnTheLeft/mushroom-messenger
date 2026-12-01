@@ -1,0 +1,2 @@
+const test=require('node:test'),assert=require('node:assert/strict'),{LifeMotion}=require('../src/life-motion');
+test('idle breathing and brief blinks stay subtle and stop immediately for real work',()=>{const life=new LifeMotion(()=>.5);let blinkFrames=0;for(let ms=0;ms<16000;ms+=16){const pose=life.sample(ms);assert.ok(pose.sx>=.998&&pose.sx<=1.002);assert.ok(pose.sy>=.996&&pose.sy<=1.004);if(pose.blink>0)blinkFrames++;}assert.ok(blinkFrames>10&&blinkFrames<45);assert.deepEqual(life.sample(16001,false),{sx:1,sy:1,blink:0});assert.equal(life.sample(16002,true).blink,0);});

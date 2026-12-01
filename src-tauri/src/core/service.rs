@@ -52,6 +52,8 @@ pub struct Service {
     inside: bool,
     drag: Option<Value>,
     last_menu: Value,
+    navigation: Value,
+    audio_restore: Option<Value>,
     pending: HashMap<u64, (Value, String)>,
     native_id: u64,
     hook_replies: Arc<std::sync::Mutex<HashMap<String, mpsc::Sender<u16>>>>,
@@ -128,6 +130,8 @@ impl Service {
             inside: false,
             drag: None,
             last_menu: Value::Null,
+            navigation: Value::Null,
+            audio_restore: None,
             pending: HashMap::new(),
             native_id: 1,
             hook_replies: Arc::new(std::sync::Mutex::new(HashMap::new())),
@@ -159,16 +163,31 @@ impl Service {
     fn snapshot(&self) -> Value {
         merge(
             self.post.snapshot(),
-            &json!({"companion":self.companion.snapshot(now()),"privacy":{"dataDirectory":self.profile,"phoneEnabled":self.garden.snapshot()["enabled"],"phoneConnected":self.garden.connected()},"codexHooks":hooks::status(&self.codex_file(),true),"hooks":hooks::status(&self.claude,false),"platform":platform(),"version":env!("CARGO_PKG_VERSION")}),
+            &json!({"navigation":self.navigation,"companion":self.companion.snapshot(now()),"privacy":{"dataDirectory":self.profile,"phoneEnabled":self.garden.snapshot()["enabled"],"phoneConnected":self.garden.connected()},"codexHooks":hooks::status(&self.codex_file(),true),"hooks":hooks::status(&self.claude,false),"platform":platform(),"version":env!("CARGO_PKG_VERSION")}),
         )
     }
     fn menu(&self) -> Value {
         let p = &self.post.data["preferences"];
         let unread = n(&self.post.snapshot(), "unread");
-        let mut entries = json!([{ "label":if unread>0{format!("打开收件箱（{unread} 封未读）")}else{"打开收件箱".into()}},{"label":"给蘑菇洒水"},{"label":"结束洒水互动"},{"label":"全部标为已读"},{"type":"separator"},{"label":"提醒音","type":"checkbox","checked":p["sound"]},{"label":"语音提醒","type":"checkbox","checked":p["voice"]},{"label":"系统通知","type":"checkbox","checked":p["notifications"]},{"label":"待机小动作","type":"checkbox","checked":p["idleMotion"]},{"label":"信使大小","submenu":([0.8,1.,1.2,1.4].iter().map(|scale|json!({"label":format!("{}%",(scale*100.)as i32),"type":"radio","checked":p["scale"].as_f64()==Some(*scale)})).collect::<Vec<_>>())},{"label":"恢复默认大小"},{"label":"回到屏幕角落"},{"type":"separator"},{"label":"退出蘑菇信使"}]);
+        let snapshot = self.post.snapshot();
+        let available = s(&snapshot,"pose")=="idle" && s(&self.companion.data["focus"],"phase")!="running";
+        let mut entries = json!([
+            {"label":format!("蘑菇信使 · {}",if unread>0{format!("{unread} 封未读")}else if available{"闲下来啦".into()}else{"正在忙碌".into()}),"enabled":false},
+            {"type":"separator"},
+            {"id":"menu.0","label":"打开收件箱"},
+            {"id":"menu.3","label":"全部标为已读","enabled":unread>0},
+            {"id":"garden-menu","label":"互动花园","submenu":[{"id":"menu.1","label":"拿起水壶","enabled":available},{"id":"menu.2","label":"结束洒水"},{"id":"menu.garden","label":"手机互动与配对"}]},
+            {"id":"menu.studio","label":"动作与声音预览"},
+            {"id":"menu.mute","label":"临时静音","type":"checkbox","checked":!b(p,"sound")&&!b(p,"voice")},
+            {"type":"separator"},
+            {"id":"sound-menu","label":"声音与提醒","submenu":[{"id":"menu.5","label":"柔和提示音","type":"checkbox","checked":p["sound"]},{"id":"menu.6","label":"轻声配音","type":"checkbox","checked":p["voice"]},{"id":"menu.7","label":"系统通知","type":"checkbox","checked":p["notifications"]},{"id":"menu.notification-test","label":"测试系统通知"},{"id":"menu.privacy","label":"安静时段与隐私"}]},
+            {"id":"appearance-menu","label":"外观与待机","submenu":[{"id":"menu.8","label":"待机小动作","type":"checkbox","checked":p["idleMotion"]},{"id":"menu.9","label":"信使大小","submenu":([0.8,1.,1.2,1.4].iter().enumerate().map(|(i,scale)|json!({"id":format!("menu.9.{i}"),"label":format!("{}%",(scale*100.)as i32),"type":"radio","checked":p["scale"].as_f64()==Some(*scale)})).collect::<Vec<_>>())},{"id":"menu.10","label":"恢复默认大小"},{"id":"menu.11","label":"回到屏幕角落"}]},
+            {"id":"connection-menu","label":"连接与用量","submenu":[{"id":"menu.settings","label":"Claude / Codex 连接设置"},{"id":"menu.tokens","label":"Codex 用量统计"},{"id":"menu.companion","label":"专注与成长"}]},
+            {"type":"separator"},{"id":"menu.13","label":"退出蘑菇信使"}
+        ]);
         fn assign(items: &mut Value, prefix: &str) {
             for (i, item) in items.as_array_mut().unwrap().iter_mut().enumerate() {
-                let id = format!("{prefix}.{i}");
+                let id = item["id"].as_str().map(str::to_owned).unwrap_or_else(|| format!("{prefix}.{i}"));
                 item["id"] = json!(id);
                 if item.get("submenu").is_some() {
                     assign(&mut item["submenu"], &id);
@@ -184,7 +203,7 @@ impl Service {
                 }
             }
         }
-        assign(&mut entries, "menu");
+        assign(&mut entries, "tree");
         entries
     }
     fn broadcast(&mut self) {
@@ -274,7 +293,13 @@ impl Service {
         let _ = self.post.prefs(&json!({"scale":scale}), now());
         effect("ignore", json!({"value":true}), "pet");
     }
-    fn show_inbox(&mut self) {
+    fn navigate_inbox(&mut self, view: &str) {
+        self.navigation=json!({"id":id(),"view":view});
+        self.show_inbox_window();
+        self.broadcast();
+    }
+    fn show_inbox(&mut self) { self.navigate_inbox("letters"); }
+    fn show_inbox_window(&mut self) {
         let existed = self.inbox;
         self.inbox = true;
         self.inbox_visible = true;
@@ -887,6 +912,23 @@ impl Service {
                 let id = s(&m, "id");
                 match id {
                     "menu.0" => self.show_inbox(),
+                    "menu.notification-test" => effect("notification",json!({"id":format!("notification-{}",now()%2147483647),"title":"蘑菇信使 · 通知测试","body":"点击这条测试通知，应打开当前版本的收件箱。此测试不会创建来信或调用模型。","silent":true}),"pet"),
+                    "menu.mute" => {
+                        if b(&self.post.data["preferences"],"sound") || b(&self.post.data["preferences"],"voice") {
+                            self.audio_restore=Some(json!({"sound":self.post.data["preferences"]["sound"],"voice":self.post.data["preferences"]["voice"]}));
+                            let _=self.post.prefs(&json!({"sound":false,"voice":false}),now());
+                        } else {
+                            let restore=self.audio_restore.take().unwrap_or_else(||json!({"sound":true,"voice":false}));
+                            let _=self.post.prefs(&restore,now());
+                        }
+                        self.broadcast();
+                    }
+                    "menu.garden" => self.navigate_inbox("garden"),
+                    "menu.studio" => self.navigate_inbox("studio"),
+                    "menu.settings" => self.navigate_inbox("settings"),
+                    "menu.tokens" => self.navigate_inbox("tokens"),
+                    "menu.privacy" => self.navigate_inbox("privacy"),
+                    "menu.companion" => self.navigate_inbox("companion"),
                     "menu.1" => {
                         self.garden_start();
                     }
@@ -903,7 +945,7 @@ impl Service {
                             _ => "idleMotion",
                         };
                         let mut p = json!({});
-                        p[key] = m["checked"].clone();
+                        p[key] = json!(!b(&self.post.data["preferences"],key));
                         let _ = self.post.prefs(&p, now());
                         self.broadcast();
                     }

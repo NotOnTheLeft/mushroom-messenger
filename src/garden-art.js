@@ -9,7 +9,7 @@
   back(g,ms){const s=this.motion.snapshot(ms);this.last=s;const dt=Math.min(.05,Math.max(0,(ms-(this.lastFrame??ms-16))/1000));this.lastFrame=ms;const phone=this.motion.inputSource==='phone',anchor=phone?{x:Math.max(100,Math.min(420,(this.motion.remotePosition?.x??.5)*520)),y:Math.max(92,Math.min(390,(this.motion.remotePosition?.y??92/600)*600))+40}:this.pointer;
    if(this.waterSession!==this.motion.started){this.waterSession=this.motion.started;this.water.reset();this.visualFlow=0;this.canPose={x:anchor.x+(phone?0:28),y:anchor.y-(phone?40:65),angle:-.06,alpha:0};}
    const retreat=['drink','rainbow','slide','wave'].includes(s.phase)?1:0,follow=1-Math.exp(-dt/.075),soft=1-Math.exp(-dt/.15),pose=this.canPose;
-   pose.x+=(anchor.x+(phone?0:retreat*30)-pose.x)*follow;pose.y+=(anchor.y-40-retreat*18-pose.y)*follow;pose.angle+=(-.12-s.flow*.22-pose.angle)*soft;pose.alpha+=(1-retreat-pose.alpha)*soft;
+   const previousX=pose.x;pose.x+=(anchor.x+(phone?0:retreat*30)-pose.x)*follow;pose.y+=(anchor.y-40-retreat*18-pose.y)*follow;const inertia=Math.max(-.12,Math.min(.12,(pose.x-previousX)/Math.max(.008,dt)/2200));pose.angle+=(-.12-s.flow*.22+inertia-pose.angle)*soft;pose.alpha+=(1-retreat-pose.alpha)*soft;
    this.visualFlow+=(s.flow-this.visualFlow)*(1-Math.exp(-dt/.085));if(s.flow===0&&this.visualFlow<.01)this.visualFlow=0;
    const tip=this.can.nozzle(pose.x,pose.y,pose.angle,.68);this.water.update(ms,{flow:this.visualFlow*pose.alpha,from:tip,to:{x:Math.max(175,Math.min(350,tip.x-35)),y:270-80*s.umbrellaOpen},floor:568,cap:true,roof:s.umbrellaOpen>.55});
    const shift=s.phase==='slide'&&s.slide!==null?gardenRainbowShift(s.slide):0;
