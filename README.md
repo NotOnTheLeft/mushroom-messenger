@@ -2,6 +2,8 @@
 
 为 Claude Code 和 Codex 送信的桌面伙伴。2.1 使用 Tauri 系统 WebView 和 Rust 后台，发行包不包含 Node 或 Chromium，用户无需安装 Node。当前版本由 Rust、桌面配置和 `src/package.json` 同步维护。
 
+2.1.1 的 Mac 发行包采用固定证书签名，后续版本复用同一身份，并在发布时验证模拟升级。固定自签名不等同于 Apple 公证，首次安装仍可能出现系统提示；从旧临时签名版本升级时，权限可能需要重新授予一次。详见 [打包说明](docs/packaging.md)。
+
 ## 2.1 Rust 后台迁移
 
 来信、已读规则、隐私脱敏、成长专注、Hooks 安装撤销、增量用量扫描、账号用量 RPC，以及同 Wi-Fi 手机 HTTP/HTTPS 配对与控制均迁入 `src-tauri/src/core/`。沿用原数据目录、连接令牌、JSON 记录和有效的本地 CA，旧 Node 缓存可直接读取。账号查询仍复用 Codex 自身登录，不读取或保存账号凭据。

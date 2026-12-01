@@ -20,6 +20,8 @@ npm run tauri -- build --target aarch64-apple-darwin --bundles app
 
 从 2.1.1 起，Mac 发行包使用固定自签名证书，固定身份的公开指纹位于 build/mac-signing-identity.json。build/mac-sign.py 从 GitHub Actions 的 MUSHROOM_SIGNING_P12_BASE64 和 MUSHROOM_SIGNING_PASSWORD 两个 Secrets 使用固定版本、校验 SHA-256 的 rcodesign 直接读取加密证书，校验指纹后签名，再验证模拟升级仍满足同一签名身份。缺失凭据或指纹不符时发布失败，不静默退回临时签名。临时签名工具、私钥及密码文件在结束时清理，构建产物只包含公开签名报告。
 
+2.1.1 验证：提交 `7dc6f506028725a3fec4b9969f8f258ba8e96ca3` 的三平台构建均通过。两种 Mac 架构的应用均通过固定证书指纹、严格签名、模拟版本更新后的同一身份校验，以及签名后的原生启动和功能集成检查，再生成并验证 DMG。native-signing-result.json 记录公开指纹与升级检查结果。此检查不代替实际设备的系统权限迁移验收。
+
 维护者应保管同一份证书与密码，后续版本继续复用；私钥不得纳入源码、运行时资源或构建产物。固定自签名用于保持更新身份，不等同于 Apple Developer ID 或公证，首次安装仍可能被系统拦截。从旧临时签名版迁移时，系统权限可能需要重新授予一次。自行 fork 发布需配置自己的代码签名证书，并同步公开指纹和首次启动脚本中的身份约束。
 
 .github/workflows/native.yml 分别构建 Windows x64、macOS Apple 芯片和 Intel。Windows 提供便携 ZIP 和 NSIS 安装包，Mac 在系统本机签名并验证后生成拖拽式 DMG。文件名包含版本和架构。DMG 内保留首次启动脚本：先拖入 Applications，确认来源后可运行脚本，只验证并处理该应用的隔离标记，不修改系统全局安全设置。macOS 自签名不等于 Apple Developer ID 签名或公证，公开分发仍需开发者证书和公证。
