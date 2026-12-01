@@ -1,6 +1,6 @@
 [package]
 name = "mushroom-messenger"
-version = "2.0.1"
+version = "2.1.0"
 edition = "2021"
 
 [build-dependencies]
@@ -23,6 +23,7 @@ rcgen = { version = "0.14", features = ["x509-parser"] }
 x509-parser = "0.18"
 time = "0.3"
 if-addrs = "0.13"
+notify = "8"
 dunce = "1"
 tauri-plugin-dialog = "2"
 tauri-plugin-opener = "2"

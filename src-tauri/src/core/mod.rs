@@ -1,4 +1,9 @@
 pub mod models;
+pub mod usage;
+pub mod account;
+pub mod hooks;
+pub mod garden;
+pub mod service;
 use models::*;
 use serde_json::{json,Value};
 pub fn fixture(input:Value)->Value{let at=input["now"].as_i64().unwrap_or_else(now);let dir=std::env::temp_dir().join(format!("mushroom-core-fixture-{}",id()));let file=dir.join("data.json");let _=write(&file,&input["saved"]);let mut results=Vec::new();if s(&input,"model")=="postbox"{let mut state=Postbox::new(Some(file),at);for op in input["ops"].as_array().unwrap_or(&vec![]){let time=op["now"].as_i64().unwrap_or(at);let r=match s(op,"op"){"receive"=>state.receive(&op["value"],time).map(|v|v.unwrap_or(Value::Null)),"preferences"=>state.prefs(&op["value"],time).map(|_|Value::Null),"mark"=>Ok(json!(state.mark(op["value"].as_str(),None))),"markAll"=>Ok(json!(state.mark(None,None))),"markVisible"=>Ok(json!(state.mark(None,op["value"].as_array().map(|a|a.as_slice())))),_=>Ok(Value::Null)};results.push(json!({"result":r.unwrap_or_else(|e|json!({"error":e})),"snapshot":state.snapshot()}));}let out=json!({"results":results,"data":state.data});let _=std::fs::remove_dir_all(dir);out}else{let mut state=Companion::new(Some(file),at);for op in input["ops"].as_array().unwrap_or(&vec![]){let time=op["now"].as_i64().unwrap_or(at);let r=match s(op,"op"){"focus"=>state.focus(s(op,"action"),&op["value"],time),"buy"=>state.buy(s(op,"value"),time),"water"=>Ok(json!(state.water(time))),"touch"=>{state.touch(s(op,"value"),time);Ok(Value::Null)},"mail"=>{state.mail(&op["value"],time);Ok(Value::Null)},"tick"=>Ok(json!(state.tick(time))),"preferences"=>state.prefs(&op["value"]).map(|_|Value::Null),_=>Ok(Value::Null)};results.push(json!({"result":r.unwrap_or_else(|e|json!({"error":e})),"snapshot":state.snapshot(time)}));}let out=json!({"results":results,"data":state.data});let _=std::fs::remove_dir_all(dir);out}}
