@@ -39,10 +39,15 @@ jobs:
       - uses: swatinem/rust-cache@v2
         with:
           workspaces: src-tauri -> target
+          cache-on-failure: true
       - run: npm ci
       - run: node --test tests/*.test.cjs
-      - name: Build native application
+      - name: Build native Windows application
+        if: runner.os == 'Windows'
         run: npm run tauri -- build --target ${{ matrix.target }} --no-bundle
+      - name: Build native macOS application
+        if: runner.os == 'macOS'
+        run: npm run tauri -- build --target ${{ matrix.target }} --bundles app
       - name: Native Windows smoke test
         if: runner.os == 'Windows'
         shell: pwsh
@@ -89,4 +94,5 @@ jobs:
             release/*.zip
             release/*.dmg
             native-smoke-result.json
+            src-tauri/Cargo.lock
           if-no-files-found: ignore

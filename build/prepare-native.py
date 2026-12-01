@@ -49,7 +49,7 @@ def prepare(target=None):
             (resources/node_name).write_bytes(z.extractfile(prefix+'/bin/node').read())
             (resources/'LICENSE-Node.txt').write_bytes(z.extractfile(prefix+'/LICENSE').read())
         (resources/node_name).chmod(0o755)
-    manifest={'version':json.loads((ROOT/'src/package.json').read_text('utf8'))['version'],'nodeVersion':NODE_VERSION,'nodeArchiveSHA256':hashes[name],'target':target,'webview':'system','bundledChromium':False,'externalTunnel':'on-demand'}
+    manifest={'version':json.loads((ROOT/'src/package.json').read_text('utf8'))['version'],'nodeVersion':NODE_VERSION,'nodeArchiveSHA256':hashes[name],'target':target,'webview':'system','bundledChromium':False,'externalTunnel':False}
     (resources/'runtime-manifest.json').write_text(json.dumps(manifest,indent=2),'utf8')
     print(json.dumps(manifest),flush=True)
 
