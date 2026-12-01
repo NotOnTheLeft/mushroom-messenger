@@ -37,7 +37,7 @@ def prepare(target=None):
         (dist/page).write_text(text,'utf8')
     scripts.add('native-bridge.js')
     for p in (ROOT/'src').iterdir():
-        if p.is_file() and (p.name in scripts or p.suffix in ('.css','.png','.wav')):shutil.copy2(p,dist/p.name)
+        if p.is_file() and (p.name in scripts or p.suffix in ('.css','.webp','.wav')):shutil.copy2(p,dist/p.name)
     prefix=f'node-v{NODE_VERSION}-{system}'
     node_name='mushroom-node.exe' if system.startswith('win') else 'mushroom-node'
     if extension=='zip':

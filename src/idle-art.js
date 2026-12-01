@@ -12,7 +12,7 @@
  const actions={stamp:{row:0,sequence:[0,1,2,3,1,2,3]},sortmail:{row:1,sequence:[0,1,2,1,2,3]},swing:{row:2,sequence:[0,1,2,3,0,1,2,3,0,1,2,3]},airplane:{row:3,sequence:[0,0,1,1,2,2,3,3,3]},cookie:{row:4,sequence:[0,1,2,3,2,3,3]}};
  function frameFor(kind,t){const action=actions[kind];if(!action)return null;const index=action.sequence[Math.min(action.sequence.length-1,Math.floor(Math.max(0,t)*action.sequence.length))];return{row:action.row,index,box:boxes[action.row][index],anchor:anchors[action.row][index]};}
  class IdleArt{
-  constructor(){this.image=new Image();this.image.src='messenger-idle-actions.png';}
+  constructor(){this.image=new Image();this.image.src='messenger-idle-actions.webp';}
   get ready(){return this.image.complete&&this.image.naturalWidth===1122;}
   has(kind){return !!actions[kind];}
   draw(g,kind,t,opacity){const frame=frameFor(kind,t);if(!frame||!this.ready||opacity<=0)return;const [x1,y1,x2,y2]=frame.box,x=Math.max(0,x1-4),y=Math.max(0,y1-4),w=Math.min(1122,x2+4)-x,h=Math.min(1402,y2+4)-y,scale=1.5;

@@ -1,4 +1,4 @@
-'use strict';const canvas=document.getElementById('canvas'),g=canvas.getContext('2d',{willReadFrequently:true}),sheet=new Image();sheet.src='mushroom-sprites.png';
+'use strict';const canvas=document.getElementById('canvas'),g=canvas.getContext('2d',{willReadFrequently:true}),sheet=new Image();sheet.src='mushroom-sprites.webp';
 let state=null,alert=null,alertUntil=0,ignore=true,dragging=false,press=null;const boot=Date.now(),seen=new Set();let context,voice;const idleMotion=new IdleMotion(),idleArt=new IdleArt(),companionArt=new CompanionArt(),thinkingArt=new ThinkingArt();let companionNotice=null,companionNoticeUntil=0;
 const garden=new GardenMotion(gardenSound),gardenArt=new GardenArt(garden);let wateringPointer=false,lastGardenReport=0,rainAudio=null;
 function gardenAvailable(){return !!state&&state.pose==='idle'&&state.companion?.focus?.phase!=='running'&&!dragging&&!(alert&&performance.now()<alertUntil);}
