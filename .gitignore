@@ -13,6 +13,9 @@ node_modules/
 !/build/mushroom.icns
 !/build/cloudflared-LICENSE.txt
 !/build/mac-dmg.py
+!/build/prepare-native.py
+!/build/native-smoke.py
+!/build/native-mac-first-launch.command
 __pycache__/
 *.pyc
 
