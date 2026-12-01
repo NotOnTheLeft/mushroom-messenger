@@ -2,8 +2,10 @@
 set -euo pipefail
 
 BASE_DIR="$(cd -- "$(dirname -- "$0")" && pwd -P)"
-APP_PATH="$BASE_DIR/蘑菇信使.app"
-ENTITLEMENTS="$BASE_DIR/mac-entitlements.plist"
+APP_DIR="$BASE_DIR/应用文件"
+if [ ! -d "$APP_DIR" ]; then APP_DIR="$BASE_DIR"; fi
+APP_PATH="$APP_DIR/蘑菇信使.app"
+ENTITLEMENTS="$APP_DIR/mac-entitlements.plist"
 LOG_PATH="$BASE_DIR/首次启动日志.txt"
 
 failed() {
@@ -15,7 +17,8 @@ failed() {
 }
 trap failed ERR
 
-if [ ! -f "$APP_PATH/Contents/MacOS/Electron" ] || [ ! -f "$ENTITLEMENTS" ]; then
+if [ -L "$APP_DIR" ] || [ -L "$APP_PATH" ] || [ -L "$ENTITLEMENTS" ] ||
+    [ ! -f "$APP_PATH/Contents/MacOS/Electron" ] || [ ! -f "$ENTITLEMENTS" ]; then
   printf '缺少应用或签名配置。请完整解压压缩包，不要只移动此脚本。\n'
   exit 1
 fi
@@ -59,5 +62,9 @@ fi
 
 sign_item "$APP_PATH"
 /usr/bin/codesign --verify --deep --strict --verbose=2 "$APP_PATH"
+if [ "${1:-}" = '--sign-only' ]; then
+  printf '\n本机签名检查通过。\n'
+  exit 0
+fi
 printf '\n本机签名检查通过，正在打开蘑菇信使。\n'
-/usr/bin/open "$APP_PATH"
+/usr/bin/open -a "$APP_PATH" "$@"

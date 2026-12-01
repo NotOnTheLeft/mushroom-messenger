@@ -3,15 +3,26 @@ ROOT=pathlib.Path(__file__).resolve().parents[1];SRC=ROOT/'src';OUT=ROOT/'releas
 CACHE=pathlib.Path(os.environ['MUSHROOM_ELECTRON_CACHE']) if os.environ.get('MUSHROOM_ELECTRON_CACHE') else ROOT/'build'/'cache'
 VERSION='45.5.0';APP='蘑菇信使'
 APP_VERSION=json.loads((SRC/'package.json').read_text(encoding='utf-8'))['version']
+MAC_APP_DIR='应用文件'
+MAC_ICON='mushroom.icns'
+MAC_START=f'''蘑菇信使 {APP_VERSION} · macOS 内测版
+
+1. 完整解压 ZIP，保留整个文件夹。
+2. 打开终端，输入 bash 和一个空格。
+3. 把同目录的「首次启动.command」拖入终端，按回车。
+
+应用本体位于「应用文件」内。脚本处理本机签名、校验并启动；不要直接双击 ZIP 中的应用。
+启动失败时查看同目录「首次启动日志.txt」。内测版尚未通过 Apple 公证。
+如使用 DMG，拖入 Applications 后启动；遇到系统拦截时按安装说明处理。
+'''
 README=f'''蘑菇信使 {APP_VERSION} · Claude Code / Codex 桌面伙伴
 
 Windows：完整解压后双击「蘑菇信使.exe」。不要只移动 exe。
-macOS：下载对应的 Apple 芯片 / Intel 包并完整解压，首次先运行「首次启动.command」，不要直接打开 .app。
-若脚本本身也被系统拦截，打开终端输入 bash 和一个空格，把「首次启动.command」拖进终端，再回车。
+macOS：DMG 拖入 Applications 后打开；ZIP 完整解压后按「00-从这里开始.txt」用 bash 运行首次启动.command。
 脚本只处理同目录 .app 的下载隔离标记并本机签名，保留 Electron JIT 所需权限，无需管理员密码。
 处理完成后会自动打开。若仍失败，提供同目录「首次启动日志.txt」以便排查。
-请保留 mac-entitlements.plist 和脚本与应用在同一目录；移动应用后若再次出现拦截，应对新位置重新处理。
-Mac 为未公证测试版，最低 macOS 13，尚未经过 Mac 实机测试。
+请保留完整解压目录，应用和 mac-entitlements.plist 位于「应用文件」内；移动后需在新位置重新处理。
+Mac 为未公证内测版，最低 macOS 13。本版尚需 Mac 实机复验；v1.3.3 维护版的结果不替代本版验收。
 
 外链互动：互动花园 → 生成互动外链 → 复制完整链接发给朋友。无需同一 Wi-Fi。
 链接 30 分钟后失效，关闭外链、撤销手机连接或退出程序时立即失效。
@@ -118,30 +129,37 @@ def windows():
  tools=root/'resources'/'garden-tools';tools.mkdir(exist_ok=True);(tools/'cloudflared.exe').write_bytes(tunnel_data('win32-x64'));shutil.copy2(ROOT/'build'/'cloudflared-LICENSE.txt',tools/'LICENSE-cloudflared.txt')
  shutil.copytree(SRC,root/'resources'/'app',dirs_exist_ok=True);(root/'使用说明.txt').write_text(README,encoding='utf-8-sig');return root
 def mac(target):
- label='Apple芯片' if target=='darwin-arm64' else 'Intel';out=OUT/f'{APP}-v{APP_VERSION}-macOS-{label}.zip'
+ arch=target.split('-',1)[1];out=OUT/f'MushroomMessenger-v{APP_VERSION}-macOS-{arch}.zip'
+ app_prefix=f'{MAC_APP_DIR}/{APP}.app/'
  with zipfile.ZipFile(CACHE/f'electron-v{VERSION}-{target}.zip') as original,zipfile.ZipFile(out,'w',zipfile.ZIP_DEFLATED,compresslevel=6) as z:
   for item in original.infolist():
    if not item.filename.startswith('Electron.app/'):
     if item.filename in ['LICENSE','LICENSES.chromium.html']:add(z,item.filename,original.read(item))
     continue
-   if item.filename.endswith('Resources/default_app.asar'):continue
-   info=copy.copy(item);info.filename=item.filename.replace('Electron.app/',APP+'.app/',1);data=original.read(item)
+   if item.filename.endswith('Resources/default_app.asar') or item.filename=='Electron.app/Contents/Resources/electron.icns':continue
+   info=copy.copy(item);info.filename=item.filename.replace('Electron.app/',app_prefix,1);data=original.read(item)
    if item.filename=='Electron.app/Contents/Info.plist':
-    p=plistlib.loads(data);p.update(CFBundleDisplayName=APP,CFBundleName='MushroomMessenger',CFBundleIdentifier='local.mushroom.messenger',CFBundleShortVersionString=APP_VERSION,CFBundleVersion=APP_VERSION,LSUIElement=True);p.pop('ElectronAsarIntegrity',None)
+    p=plistlib.loads(data);p.update(CFBundleDisplayName=APP,CFBundleName='MushroomMessenger',CFBundleIdentifier='local.mushroom.messenger',CFBundleShortVersionString=APP_VERSION,CFBundleVersion=APP_VERSION,CFBundleIconFile=MAC_ICON,LSUIElement=True);p.pop('ElectronAsarIntegrity',None)
     for key in list(p):
      if key.startswith('NS') and key.endswith('UsageDescription'):p.pop(key)
     data=plistlib.dumps(p)
    z.writestr(info,data)
-  add(z,APP+'.app/Contents/Resources/garden-tools/cloudflared',tunnel_data(target),0o100755)
-  add(z,APP+'.app/Contents/Resources/garden-tools/LICENSE-cloudflared.txt',(ROOT/'build'/'cloudflared-LICENSE.txt').read_bytes())
-  prefix=APP+'.app/Contents/Resources/app/'
+  add(z,app_prefix+'Contents/Resources/garden-tools/cloudflared',tunnel_data(target),0o100755)
+  add(z,app_prefix+'Contents/Resources/garden-tools/LICENSE-cloudflared.txt',(ROOT/'build'/'cloudflared-LICENSE.txt').read_bytes())
+  add(z,app_prefix+'Contents/Resources/'+MAC_ICON,(ROOT/'build'/MAC_ICON).read_bytes())
+  prefix=app_prefix+'Contents/Resources/app/'
   for f in SRC.rglob('*'):
    if f.is_file():add(z,prefix+f.relative_to(SRC).as_posix(),f.read_bytes())
-  add(z,'使用说明.txt',README.encode('utf8'));add(z,'首次启动.command',(ROOT/'build'/'mac-first-launch.command').read_bytes(),0o100755)
-  add(z,'mac-entitlements.plist',(ROOT/'build'/'mac-entitlements.plist').read_bytes())
+  add(z,'00-从这里开始.txt',MAC_START.encode('utf-8-sig'))
+  add(z,'使用说明.txt',README.encode('utf-8-sig'));add(z,'首次启动.command',(ROOT/'build'/'mac-first-launch.command').read_bytes(),0o100755)
+  add(z,f'{MAC_APP_DIR}/mac-entitlements.plist',(ROOT/'build'/'mac-entitlements.plist').read_bytes())
  print('Packaged '+str(out),flush=True)
 if __name__=='__main__':
  import sys
+ if sys.argv[1:]==['mac']:
+  for target in ['darwin-arm64','darwin-x64']:mac(target)
+  sys.exit(0)
+ if sys.argv[1:] not in ([],['win']):raise SystemExit('Usage: python build/package.py [mac|win]')
  root=windows()
  if 'win' in sys.argv:print(root,flush=True)
  else:

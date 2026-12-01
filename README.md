@@ -1,6 +1,6 @@
 # 蘑菇信使
 
-给 Claude Code 命令行送信的桌面伙伴，使用 Electron。当前版本从 `src/package.json` 读取。
+为 Claude Code 和 Codex 送信的桌面伙伴，使用 Electron。当前版本从 `src/package.json` 读取。
 
 ## 功能
 
@@ -69,6 +69,8 @@ node --test tests/*.test.cjs
 
 ## 打包
 
+主分支的依赖、打包命令和验收步骤见 [蘑菇信使打包与发布](docs/packaging.md)。
+
 需要 Python 3，以及以下 Electron 45.5.0 官方发布压缩包：
 
 ```text
@@ -77,19 +79,19 @@ electron-v45.5.0-darwin-arm64.zip
 electron-v45.5.0-darwin-x64.zip
 ```
 
-将它们放入 `build/cache/`，或用环境变量 `MUSHROOM_ELECTRON_CACHE` 指定已有缓存目录。为兼容原开发环境，未设置环境变量时，脚本也会尝试原机器的缓存目录。
+将它们放入 `build/cache/`，或用环境变量 `MUSHROOM_ELECTRON_CACHE` 指定已有缓存目录。未设置环境变量时，默认使用项目内的 `build/cache/`。
 
 ```sh
 python build/package.py
 ```
 
-输出到 `release/`，文件名自动包含版本号与架构。`python build/package.py win` 仅准备 Windows 应用目录。
+输出到 `release/`，文件名自动包含版本号与架构。`python build/package.py mac` 仅生成两个 Mac ZIP，`python build/package.py win` 仅准备 Windows 应用目录。在 macOS 上运行 `python3 build/mac-dmg.py` 生成经过本机签名的拖拽式 DMG。
 
 ## Mac 分发状态
 
-Mac 内测包使用本机签名。Mac 包尚需实机验证，正式分发前应完成签名与公证。
+主分支 v1.5.2 已合入 v1.3.3 维护分支的首次启动、签名和蘑菇图标修复，保留当前所有功能。Mac ZIP 中应用放入 `应用文件/`，解压后先阅读 `00-从这里开始.txt`，在终端输入 `bash` 加空格并拖入 `首次启动.command` 运行。脚本兼容旧平铺目录；失败时查看解压目录的 `首次启动日志.txt`。
 
-测试包完整解压后，先执行同目录 `首次启动.command`，由脚本对该应用处理下载隔离属性并在本机重新签名、验证和启动。若脚本本身无法双击，终端输入 `bash ` 后拖入脚本并回车。失败时查看同目录 `首次启动日志.txt`。后续对外正式分发应补齐签名、公证和实机测试。
+DMG 必须在 macOS 上构建：脚本先签名并校验内部组件、外链助手和应用，再生成拖入 Applications 的镜像与校验清单。内测包尚未通过 Apple 公证；本版仍需 Mac 实机复验，维护版的 M2/Rosetta 测试结果不替代本版验收。完整步骤见 [打包与发布](docs/packaging.md)。
 
 素材生成说明见 `src/ARTWORK.md`。Electron 发布包保留其第三方许可证。
 

@@ -10,7 +10,9 @@ node_modules/
 !/build/package.py
 !/build/mac-first-launch.command
 !/build/mac-entitlements.plist
+!/build/mushroom.icns
 !/build/cloudflared-LICENSE.txt
+!/build/mac-dmg.py
 __pycache__/
 *.pyc
 
