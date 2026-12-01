@@ -1,6 +1,14 @@
 # 蘑菇信使
 
-为 Claude Code 和 Codex 送信的桌面伙伴。2.0 开发版改用 Tauri 系统 WebView，自带 Node 业务运行时，无需用户安装 Node。当前版本从 `src/package.json` 读取。
+为 Claude Code 和 Codex 送信的桌面伙伴。2.1 使用 Tauri 系统 WebView 和 Rust 后台，发行包不包含 Node 或 Chromium，用户无需安装 Node。当前版本由 Rust、桌面配置和 `src/package.json` 同步维护。
+
+## 2.1 Rust 后台迁移
+
+来信、已读规则、隐私脱敏、成长专注、Hooks 安装撤销、增量用量扫描、账号用量 RPC，以及同 Wi-Fi 手机 HTTP/HTTPS 配对与控制均迁入 `src-tauri/src/core/`。沿用原数据目录、连接令牌、JSON 记录和有效的本地 CA，旧 Node 缓存可直接读取。账号查询仍复用 Codex 自身登录，不读取或保存账号凭据。
+
+日常后台由同一原生程序的 `--rust-service` 子进程提供，通过匿名管道连接桌面；无需独立 JavaScript 运行时。Hooks 入口仍为原生 `--hook`，不会替用户批准工具调用。旧 JavaScript 实现保留为行为对照和开发回退，不进入原生发行包。已信任的 Codex Hooks 不会自动改写，变更后仍需在 Codex 审核。
+
+迁移验证包含新旧状态快照、奖励与历史、token 去重键、缓存续读、部分写入/复制/删除、账号切换和查询取消、原有 CA 复用与回退兼容。验证命令及硬件范围见 [打包说明](docs/packaging.md)。
 
 ## 2.0.1 后台与资源优化
 

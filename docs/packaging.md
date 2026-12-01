@@ -1,10 +1,10 @@
 # 蘑菇信使打包与发布
 
-2.0 开发分支使用 Tauri v2 系统 WebView，保留 Node 业务后端以兼容已有 Hooks、用量统计、手机连接和用户数据。应用自带官方 Node 24.17.0，用户无需另装运行时。Windows 使用 WebView2，macOS 使用系统 WKWebView。不再包含 Chromium 或公网隧道程序。
+2.1 使用 Tauri v2 系统 WebView 与 Rust 后台。发行包不含 Node、Chromium 或公网隧道程序，用户无需安装 Node。Windows 使用 WebView2，macOS 使用系统 WKWebView。
 
 ## 原生构建
 
-需要 Node、Python 3、Rust 及 Tauri 对应系统的编译工具。Windows 需要 MSVC 与 Windows SDK；Mac 应用和 DMG 必须在 macOS 上构建。运行时下载按 Node 官方 SHASUMS256 清单校验，校验失败直接中止。
+需要 Node、Python 3、Rust 及 Tauri 对应系统的编译工具。Windows 需要 MSVC 与 Windows SDK；Mac 应用和 DMG 必须在 macOS 上构建。Node 仅用于开发工具和对照测试，不会复制进发行包。
 
 ```bash
 npm ci
@@ -14,7 +14,7 @@ npm run tauri -- build --target x86_64-pc-windows-msvc --bundles nsis
 npm run tauri -- build --target aarch64-apple-darwin --bundles app
 ```
 
-交叉编译时设置 MUSHROOM_NATIVE_TARGET 为同一 Rust target，确保自带 Node 与目标架构一致。build/prepare-native.py 仅重新生成 dist/ 和 src-tauri/resources/，不读取或复制用户数据。
+交叉编译时设置 MUSHROOM_NATIVE_TARGET 为同一 Rust target。build/prepare-native.py 生成 dist/ 和运行时清单，并清理当前目标的旧资源/旧 Mac app 暂存目录，防止缓存残留 Node；只处理仓库内已知生成目录，不读取用户数据。
 
 ## 自动构建与验收
 
@@ -24,8 +24,14 @@ npm run tauri -- build --target aarch64-apple-darwin --bundles app
 
 发布前还需检查鼠标穿透与拖动、原生菜单、文件夹选择、Hooks 安装撤销、同 Wi-Fi 手机连接、声音及休眠恢复。保留旧用户数据目录，收件箱不得自动弹出。发布说明应列出源码提交、目标架构、签名情况及实际验证范围；未通过启动检查的包不能作为稳定版发布。
 
+## Rust 兼容性测试
+
+设置 MUSHROOM_SERVICE_EXE 为编译后的桌面程序路径，运行 `node --test tests/rust-core.integration.cjs tests/native-service.test.cjs`。在 CI 编译独立的 `tests/fixtures/codex-rpc.rs` 并设置 MUSHROOM_FAKE_CODEX 后，还会运行 `tests/rust-account.integration.cjs`，覆盖账号未登录、不支持接口、缺失指标、切换账号和取消查询。测试使用独立临时数据与模拟账号，不请求真实账号，不修改日常 Hooks。
+
+开发回退可设置 MUSHROOM_BACKEND=node、MUSHROOM_NODE_BIN 为本机 Node 路径、MUSHROOM_NODE_SERVICE 为源码中的 src/native-service.cjs 路径。该模式不用于发行包，旧后台和旧安装包可继续作为行为对照。
+
 ## 旧版回退构建
 
-build/package.py、build/mac-dmg.py 和首次启动脚本保留为 Electron 回退路径。运行 python tests/packaging.test.py 验证两个 Mac 架构的符号链接、可执行权限、版本和图标。此路径仍包含 Chromium，体积较大，不代表 2.0 原生包的大小。
+build/package.py、build/mac-dmg.py 和首次启动脚本保留为 Electron 回退路径。运行 python tests/packaging.test.py 验证两个 Mac 架构的符号链接、可执行权限、版本和图标。此路径仍包含 Chromium，体积较大，不代表 2.1 原生包的大小。
 
 安装包、运行时缓存、真实日志、连接令牌和用户数据均不提交源码仓库。

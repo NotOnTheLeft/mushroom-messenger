@@ -1,5 +1,6 @@
 use super::models::*;
 use rand::Rng;
+use rsa::pkcs8::EncodePrivateKey;
 use rcgen::{
     BasicConstraints, CertificateParams, DnType, ExtendedKeyUsagePurpose, IsCa, Issuer, KeyPair,
     KeyUsagePurpose, PublicKeyData,
@@ -75,7 +76,13 @@ pub fn tls(dir: &Path, ips: &[String]) -> Result<Tls, String> {
     let (ca, ca_key, der, name) = if let Some(v) = load {
         v
     } else {
-        let key = KeyPair::generate().map_err(|e| e.to_string())?;
+        // Retain RSA CA compatibility with the previous Node release so that
+        // both upgrade and rollback can reuse the phone's trusted root.
+        let rsa_key = <rsa::PrivateKey as rsa::Generate>::try_generate()
+            .map_err(|e| e.to_string())?;
+        let pem = rsa_key.to_pkcs8_pem(rsa::pkcs8::LineEnding::LF)
+            .map_err(|e| e.to_string())?;
+        let key = KeyPair::from_pem(&pem).map_err(|e| e.to_string())?;
         let name = format!("Mushroom Messenger Local {}", &token()[..6]);
         let mut params = CertificateParams::new(Vec::<String>::new()).map_err(|e| e.to_string())?;
         params
