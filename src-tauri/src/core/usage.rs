@@ -160,7 +160,7 @@ pub fn aggregate(files: &[&Value], tz: &str, at: i64) -> Result<Value, String> {
     let today_date = day(at, tz)?;
     let mut days: BTreeMap<String, Value> = BTreeMap::new();
     let mut sessions: HashMap<String, HashSet<String>> = HashMap::new();
-    let mut models: HashMap<String, BTreeMap<String, Value>> = HashMap::new();
+    let mut models: HashMap<String, serde_json::Map<String, Value>> = HashMap::new();
     let mut seen = HashSet::new();
     let mut coverage = json!({"files":files.len(),"duplicates":0,"partialFiles":0,"historyBaseFiles":0,"resets":0,"gaps":0,"invalid":0});
     for file in files {
@@ -206,7 +206,8 @@ pub fn aggregate(files: &[&Value], tz: &str, at: i64) -> Result<Value, String> {
         let mut list: Vec<_> = models
             .remove(&date)
             .unwrap_or_default()
-            .into_values()
+            .into_iter()
+            .map(|(_, value)| value)
             .collect();
         list.sort_by_key(|v| std::cmp::Reverse(n(v, "total")));
         value["models"] = json!(list);
@@ -258,9 +259,11 @@ fn files_under(root: &Path) -> Result<Vec<PathBuf>, String> {
     }
     let mut result = Vec::new();
     for part in ["sessions", "archived_sessions"] {
-        walk(&root.join(part), &mut result)?;
+        let mut files = Vec::new();
+        walk(&root.join(part), &mut files)?;
+        files.sort();
+        result.extend(files);
     }
-    result.sort();
     Ok(result)
 }
 pub fn scan(
