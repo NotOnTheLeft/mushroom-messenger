@@ -57,7 +57,7 @@ jobs:
           if ($proc.ExitCode -ne 0 -or $result -match '"ok": false|"timeout": true') { throw 'Native smoke failed' }
           Copy-Item $out 'native-smoke-result.json'
       - name: Package portable Windows build
-        if: runner.os == 'Windows'
+        if: always() && runner.os == 'Windows'
         shell: pwsh
         run: |
           $out='release/native-Windows-x64'

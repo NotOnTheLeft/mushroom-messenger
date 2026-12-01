@@ -7,7 +7,7 @@ function createHost(send,config={}){
  const native=(op,args)=>new Promise((resolve,reject)=>{const id=++nativeId,timer=setTimeout(()=>{pending.delete(id);reject(Error('系统操作超时，请重试。'));},120000);pending.set(id,{resolve,reject,timer});send({type:'native-request',id,op,args});});
  const ipcMain=new EventEmitter();ipcMain.handle=(channel,handler)=>handlers.set(channel,handler);
  class BrowserWindow extends EventEmitter{
-  constructor(options){super();this.label=options.transparent?'pet':'inbox';this.bounds={x:0,y:0,width:options.width,height:options.height};this.visible=false;this.focused=false;this.destroyed=false;this.minimized=false;this.webContents=new EventEmitter();this.webContents.send=(name,value)=>send({type:'event',window:this.label,name,value});this.webContents.isLoadingMainFrame=()=>false;this.webContents.setWindowOpenHandler=()=>{};windows.set(this.label,this);this.options=options;}
+  constructor(options){super();this.label=options.transparent?'pet':'inbox';this.bounds={x:0,y:0,width:options.width,height:options.height};this.visible=options.show!==false;this.focused=false;this.destroyed=false;this.minimized=false;this.webContents=new EventEmitter();this.webContents.send=(name,value)=>send({type:'event',window:this.label,name,value});this.webContents.isLoadingMainFrame=()=>false;this.webContents.setWindowOpenHandler=()=>{};windows.set(this.label,this);this.options=options;}
   loadFile(file){effect('load',{page:path.basename(file),width:this.bounds.width,height:this.bounds.height},this.label);setImmediate(()=>{this.emit('ready-to-show');if(this.label==='pet')send({type:'ready'});});}
   show(){this.visible=true;effect('show',{focus:true},this.label);}
   showInactive(){this.visible=true;effect('show',{focus:false},this.label);}

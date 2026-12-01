@@ -24,10 +24,7 @@ macOS：DMG 拖入 Applications 后打开；ZIP 完整解压后按「00-从这�
 请保留完整解压目录，应用和 mac-entitlements.plist 位于「应用文件」内；移动后需在新位置重新处理。
 Mac 为未公证内测版，最低 macOS 13。本版尚需 Mac 实机复验；v1.3.3 维护版的结果不替代本版验收。
 
-外链互动：互动花园 → 生成互动外链 → 复制完整链接发给朋友。无需同一 Wi-Fi。
-链接 30 分钟后失效，关闭外链、撤销手机连接或退出程序时立即失效。
-请保持电脑联网并运行信使。临时外链通过 Cloudflare 转发，仅支持洒水和滑彩虹。
-手机 HTTPS 不用安装证书，倾斜仍需浏览器传感器授权。
+本版保留同 Wi-Fi 手机互动，已移除公网外链分享。
 
 1.5.0 新功能：
 隐私中心：保存摘要开关、常见密钥遮盖、项目代号显示、历史保留期、清理已有摘要/来信/专注历史。
@@ -112,21 +109,11 @@ Windows 复制的继续命令适用于 PowerShell；macOS 命令适用于终端�
 '''
 def add(z,name,data,mode=0o100644):
  i=zipfile.ZipInfo(name);i.create_system=3;i.external_attr=mode<<16;i.compress_type=zipfile.ZIP_DEFLATED;z.writestr(i,data)
-def tunnel_data(target):
- name={'win32-x64':'cloudflared-windows-amd64.exe','darwin-arm64':'cloudflared-darwin-arm64.tgz','darwin-x64':'cloudflared-darwin-amd64.tgz'}[target]
- file=CACHE/name
- if not file.exists():raise FileNotFoundError('Missing official cloudflared asset: '+str(file))
- if target=='win32-x64':return file.read_bytes()
- with tarfile.open(file,'r:gz') as archive:
-  member=next(m for m in archive.getmembers() if pathlib.PurePosixPath(m.name).name=='cloudflared' and m.isfile())
-  return archive.extractfile(member).read()
-
 def windows():
  root=OUT/'MushroomMessenger-Windows-x64';root.mkdir(exist_ok=True)
  if not (root/(APP+'.exe')).exists():
   with zipfile.ZipFile(CACHE/f'electron-v{VERSION}-win32-x64.zip') as z:z.extractall(root)
   (root/'electron.exe').rename(root/(APP+'.exe'))
- tools=root/'resources'/'garden-tools';tools.mkdir(exist_ok=True);(tools/'cloudflared.exe').write_bytes(tunnel_data('win32-x64'));shutil.copy2(ROOT/'build'/'cloudflared-LICENSE.txt',tools/'LICENSE-cloudflared.txt')
  shutil.copytree(SRC,root/'resources'/'app',dirs_exist_ok=True);(root/'使用说明.txt').write_text(README,encoding='utf-8-sig');return root
 def mac(target):
  arch=target.split('-',1)[1];out=OUT/f'MushroomMessenger-v{APP_VERSION}-macOS-{arch}.zip'
@@ -144,8 +131,6 @@ def mac(target):
      if key.startswith('NS') and key.endswith('UsageDescription'):p.pop(key)
     data=plistlib.dumps(p)
    z.writestr(info,data)
-  add(z,app_prefix+'Contents/Resources/garden-tools/cloudflared',tunnel_data(target),0o100755)
-  add(z,app_prefix+'Contents/Resources/garden-tools/LICENSE-cloudflared.txt',(ROOT/'build'/'cloudflared-LICENSE.txt').read_bytes())
   add(z,app_prefix+'Contents/Resources/'+MAC_ICON,(ROOT/'build'/MAC_ICON).read_bytes())
   prefix=app_prefix+'Contents/Resources/app/'
   for f in SRC.rglob('*'):

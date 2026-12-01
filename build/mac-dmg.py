@@ -45,8 +45,6 @@ def build(arch, version, output):
     licenses.mkdir()
     for filename in ('LICENSE', 'LICENSES.chromium.html'):
         (licenses / filename).write_bytes((unpacked / filename).read_bytes())
-    (licenses / 'LICENSE-cloudflared.txt').write_bytes(
-        (app / 'Contents/Resources/garden-tools/LICENSE-cloudflared.txt').read_bytes())
     (image / '安装说明.txt').write_text(
         f'{APP} {version} · macOS 内测版\n\n'
         '1. 将「蘑菇信使」拖到旁边的「Applications」。\n'
