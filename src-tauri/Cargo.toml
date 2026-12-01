@@ -16,7 +16,7 @@ iana-time-zone = "0.1"
 sha2 = "0.10"
 uuid = { version = "1", features = ["v4"] }
 rand = "0.8"
-rsa = { version = "0.10", features = ["pem"] }
+rsa = "0.10"
 regex = "1"
 base64 = "0.22"
 tiny_http = { version = "0.12", features = ["ssl-rustls"] }
