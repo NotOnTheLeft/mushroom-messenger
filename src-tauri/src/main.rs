@@ -69,7 +69,7 @@ fn spawn_backend(app:&tauri::AppHandle,profile:&PathBuf)->Result<Arc<Backend>,Bo
  "ready"=>{*clone.ready.lock().unwrap()=true;clone.signal.notify_all();},
  "event"=>{let name=string(&m,"name");if string(&m,"window")=="all"{let _=handle.emit(name,m["value"].clone());}else{let _=handle.emit_to(string(&m,"window"),name,m["value"].clone());}},
  "effect"=>native_effect(handle.clone(),m),"native-request"=>native_request(handle.clone(),clone.clone(),m),
- "fatal"=>{let _=handle.emit("backend-error",json!({"message":string(&m,"error")}));},_=>{}
+ "fatal"=>{let message=string(&m,"error").to_string();let _=handle.emit("backend-error",json!({"message":message}));let app=handle.clone();let _=handle.run_on_main_thread(move||{let exit=app.clone();app.dialog().message(message).title("蘑菇信使无法启动").kind(MessageDialogKind::Error).show(move|_|exit.exit(1));});},_=>{}
  }}let mut pending=clone.pending.lock().unwrap();for(_,sender)in pending.drain(){let _=sender.send(Err("后台服务已断开，请重启蘑菇信使。".into()));}
  });Ok(backend)
 }

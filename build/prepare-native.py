@@ -1,13 +1,8 @@
 #!/usr/bin/env python3
 """Prepare the system-WebView frontend for the self-contained Rust backend."""
-import argparse,hashlib,json,os,pathlib,platform,re,shutil,tarfile,urllib.request,zipfile
+import argparse,json,os,pathlib,platform,re,shutil
 ROOT=pathlib.Path(__file__).resolve().parents[1]
-NODE_VERSION='24.17.0'
-TARGETS={'x86_64-pc-windows-msvc':('win-x64','zip'),'aarch64-apple-darwin':('darwin-arm64','tar.gz'),'x86_64-apple-darwin':('darwin-x64','tar.gz')}
-
-def fetch(url,destination):
-    with urllib.request.urlopen(url,timeout=120) as response,open(destination,'wb') as output:
-        shutil.copyfileobj(response,output)
+TARGETS=('x86_64-pc-windows-msvc','aarch64-apple-darwin','x86_64-apple-darwin')
 
 def prepare(target=None):
     target=target or os.environ.get('MUSHROOM_NATIVE_TARGET') or ('x86_64-pc-windows-msvc' if platform.system()=='Windows' else 'aarch64-apple-darwin' if platform.machine()=='arm64' else 'x86_64-apple-darwin')
@@ -16,6 +11,13 @@ def prepare(target=None):
         if folder.is_symlink() or folder.resolve() not in ((ROOT/'dist').resolve(),(ROOT/'src-tauri/resources').resolve()):raise RuntimeError('Invalid generated output path')
         if folder.exists():shutil.rmtree(folder)
         folder.mkdir(parents=True)
+    if target not in TARGETS:raise RuntimeError('Unsupported target')
+    retired=[ROOT/'src-tauri/target'/target/'release/runtime']
+    if 'apple-darwin' in target:retired.append(ROOT/'src-tauri/target'/target/'release/bundle/macos/蘑菇信使.app')
+    for folder in retired:
+        if folder.exists():
+            if folder.is_symlink() or not folder.resolve().is_relative_to((ROOT/'src-tauri/target').resolve()):raise RuntimeError('Unsafe generated bundle path')
+            shutil.rmtree(folder)
     scripts=set()
     for page in ('pet.html','inbox.html'):
         text=(ROOT/'src'/page).read_text('utf8')
