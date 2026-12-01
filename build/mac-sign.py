@@ -82,7 +82,7 @@ def sign(app, report):
             plistlib.dump(changed, f)
         apply(updated)
         extraction = work / 'signer-'
-        run(['/usr/bin/codesign', '--display', '--extract-certificates', str(extraction), str(app)])
+        run(['/usr/bin/codesign', '--display', '--extract-certificates=' + str(extraction), str(app)])
         actual = hashlib.sha1(pathlib.Path(str(extraction) + '0').read_bytes()).hexdigest()
         if actual != fingerprint:
             raise RuntimeError('The shipped app has a different signing certificate')
