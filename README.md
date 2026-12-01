@@ -1,6 +1,10 @@
 # 蘑菇信使
 
-为 Claude Code 和 Codex 送信的桌面伙伴，使用 Electron。当前版本从 `src/package.json` 读取。
+为 Claude Code 和 Codex 送信的桌面伙伴。2.0 开发版改用 Tauri 系统 WebView，自带 Node 业务运行时，无需用户安装 Node。当前版本从 `src/package.json` 读取。
+
+## 2.0 兼容性改造
+
+优先保留现有通知、收件箱、Codex 用量、桌宠动作、专注成长及同 Wi-Fi 手机洒水。移除公网外链分享及其隧道程序。使用独立分支验证 Windows x64、macOS Apple 芯片与 Intel；通过原生启动检查前不替换稳定版。构建方式和验收范围见 [打包说明](docs/packaging.md)。
 
 ## v1.5.5 菜单整理
 
@@ -121,6 +125,6 @@ DMG 必须在 macOS 上构建：脚本先签名并校验内部组件、业务运
 
 浏览器检查使用 Playwright。可在本机安装 `playwright`，或通过 `PLAYWRIGHT_MODULE_PATH` 指定已有模块路径。Windows 默认使用 Edge，其他系统默认使用 Playwright Chromium，可通过 `PLAYWRIGHT_CHROMIUM_EXECUTABLE` 指定浏览器可执行文件。
 
-运行 `node --test tests/*.test.cjs` 检查逻辑；运行 `node tests/garden-share-ui.cjs` 检查外链页面。测试中的 example.com 邮箱、项目与会话均为构造数据。
+运行 `node --test tests/*.test.cjs` 检查逻辑。原生桌面构建后使用 `python build/native-smoke.py <可执行程序>` 检查后台、桌宠、洒水与收件箱。测试中的 example.com 邮箱、项目与会话均为构造数据。
 
 `tests/live.cjs` 仅用于独立测试实例：需显式设置 `MUSHROOM_TEST_SETTINGS` 指向临时 Hooks 配置，以及 `MUSHROOM_TEST_CDP` 指向该实例的调试端点；不要连接日常使用的实例。

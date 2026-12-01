@@ -36,11 +36,6 @@ class MacPackaging(unittest.TestCase):
                     archive.writestr(link, 'A')
                     archive.writestr('Electron.app/Contents/Resources/electron.icns', b'old icon')
                     archive.writestr('Electron.app/Contents/Resources/default_app.asar', b'old app')
-                with tarfile.open(cache / f'cloudflared-darwin-{helper}.tgz', 'w:gz') as archive:
-                    data = b'helper-' + arch.encode()
-                    item = tarfile.TarInfo('cloudflared')
-                    item.size = len(data)
-                    archive.addfile(item, io.BytesIO(data))
             namespace = package['mac'].__globals__
             namespace.update(CACHE=cache, OUT=out)
             for arch in ('arm64', 'x64'):
@@ -55,17 +50,15 @@ class MacPackaging(unittest.TestCase):
                     self.assertTrue(stat.S_ISLNK(link.external_attr >> 16))
                     self.assertEqual(archive.read(link), b'A')
                     self.assertTrue(archive.getinfo(prefix + 'MacOS/Electron').external_attr >> 16 & 0o111)
-                    self.assertTrue(archive.getinfo(prefix + 'Resources/garden-tools/cloudflared').external_attr >> 16 & 0o111)
-                    self.assertEqual(archive.read(prefix + 'Resources/garden-tools/cloudflared'), b'helper-' + arch.encode())
-                    self.assertEqual(archive.read(prefix + 'Resources/app/garden-share.js'), (ROOT / 'src/garden-share.js').read_bytes())
+                    self.assertNotIn(prefix + 'Resources/garden-tools/cloudflared', archive.namelist())
+                    self.assertNotIn(prefix + 'Resources/app/garden-share.js', archive.namelist())
                     self.assertIn('00-从这里开始.txt', archive.namelist())
                     self.assertIn('应用文件/mac-entitlements.plist', archive.namelist())
                     self.assertNotIn(prefix + 'Resources/electron.icns', archive.namelist())
                     self.assertNotIn(prefix + 'Resources/default_app.asar', archive.namelist())
                     script = archive.read('首次启动.command').decode('utf8')
                     self.assertIn('--sign-only', script)
-                    self.assertIn('garden-tools/cloudflared', script)
-                    self.assertLess(script.index('sign_item "$APP_PATH/Contents/Resources/garden-tools/cloudflared"'), script.index('sign_item "$APP_PATH"'))
+                    self.assertNotIn('garden-tools/cloudflared', script)
 
 
 if __name__ == '__main__':

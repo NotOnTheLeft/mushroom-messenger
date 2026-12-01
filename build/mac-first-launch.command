@@ -56,10 +56,6 @@ while IFS= read -r -d '' item; do
   sign_item "$item"
 done < <(/usr/bin/find "$APP_PATH/Contents/Frameworks" -depth -type d \( -name '*.app' -o -name '*.framework' \) -print0)
 
-if [[ -f "$APP_PATH/Contents/Resources/garden-tools/cloudflared" ]]; then
-  sign_item "$APP_PATH/Contents/Resources/garden-tools/cloudflared"
-fi
-
 sign_item "$APP_PATH"
 /usr/bin/codesign --verify --deep --strict --verbose=2 "$APP_PATH"
 if [ "${1:-}" = '--sign-only' ]; then

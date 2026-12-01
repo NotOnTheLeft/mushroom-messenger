@@ -80,6 +80,7 @@ jobs:
           /usr/bin/codesign --force --sign - --timestamp=none --entitlements build/mac-entitlements.plist "$app/Contents/Resources/runtime/mushroom-node"
           /usr/bin/codesign --force --sign - --timestamp=none --entitlements build/mac-entitlements.plist "$app"
           /usr/bin/codesign --verify --deep --strict "$app"
+          python build/native-smoke.py "$app/Contents/MacOS/mushroom-messenger"
           mkdir -p release/dmg-stage
           /usr/bin/ditto "$app" 'release/dmg-stage/蘑菇信使.app'
           ln -s /Applications release/dmg-stage/Applications
