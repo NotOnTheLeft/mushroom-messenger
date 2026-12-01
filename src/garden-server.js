@@ -33,6 +33,7 @@ class GardenServer{
    const token=String(req.headers.authorization||'').replace(/^Bearer /,'');if(!this.session||Date.now()>this.session.expires||!/^[0-9a-f]{64}$/.test(token)||!crypto.timingSafeEqual(Buffer.from(token),Buffer.from(this.session.token)))return end(403,{error:'连接已失效，请重新配对。'});
    if(url.pathname==='/state')return end(200,{scene:this.scene});
    if(value.type==='flow'){const rate=Number(value.rate);if(!Number.isFinite(rate)||rate<0||rate>1)return end(400,{});this.lastFlow=rate>0?Date.now():0;this.onCommand({type:'flow',rate});}
+   else if(value.type==='position'){if(!['x','y'].every(k=>typeof value[k]==='number'&&Number.isFinite(value[k])&&value[k]>=0&&value[k]<=1))return end(400,{});this.onCommand({type:'position',x:value.x,y:value.y});}
    else if(value.type==='stop'||value.type==='slide')this.onCommand({type:value.type});else return end(400,{});
    end(200,{scene:this.scene});
   });

@@ -6,10 +6,10 @@
  class GardenArt{
   constructor(motion){this.motion=motion;this.pointer={x:385,y:175};this.last={};this.water=new WaterParticles();this.can=new WateringCan();this.waterSession=null;this.lastFrame=null;this.visualFlow=0;this.canPose={x:385,y:135,angle:-.12,alpha:0};}
   controlAt(x,y){if(Math.hypot(x-65,y-548)<35)return 'water';if(this.motion.active&&Math.hypot(x-457,y-548)<32)return 'stop';if(this.motion.active&&this.last.rainbowReady&&this.motion.phase==='rainbow'){const d=Math.hypot(x-260,y-355);if(y<355&&d>147&&d<232)return 'rainbow';}return null;}
-  back(g,ms){const s=this.motion.snapshot(ms);this.last=s;const dt=Math.min(.05,Math.max(0,(ms-(this.lastFrame??ms-16))/1000));this.lastFrame=ms;
-   if(this.waterSession!==this.motion.started){this.waterSession=this.motion.started;this.water.reset();this.visualFlow=0;this.canPose={x:this.pointer.x+28,y:this.pointer.y-65,angle:-.06,alpha:0};}
+  back(g,ms){const s=this.motion.snapshot(ms);this.last=s;const dt=Math.min(.05,Math.max(0,(ms-(this.lastFrame??ms-16))/1000));this.lastFrame=ms;const phone=this.motion.inputSource==='phone',anchor=phone?{x:Math.max(100,Math.min(420,(this.motion.remotePosition?.x??.5)*520)),y:Math.max(92,Math.min(390,(this.motion.remotePosition?.y??92/600)*600))+40}:this.pointer;
+   if(this.waterSession!==this.motion.started){this.waterSession=this.motion.started;this.water.reset();this.visualFlow=0;this.canPose={x:anchor.x+(phone?0:28),y:anchor.y-(phone?40:65),angle:-.06,alpha:0};}
    const retreat=['drink','rainbow','slide','wave'].includes(s.phase)?1:0,follow=1-Math.exp(-dt/.075),soft=1-Math.exp(-dt/.15),pose=this.canPose;
-   pose.x+=(this.pointer.x+retreat*30-pose.x)*follow;pose.y+=(this.pointer.y-40-retreat*18-pose.y)*follow;pose.angle+=(-.12-s.flow*.22-pose.angle)*soft;pose.alpha+=(1-retreat-pose.alpha)*soft;
+   pose.x+=(anchor.x+(phone?0:retreat*30)-pose.x)*follow;pose.y+=(anchor.y-40-retreat*18-pose.y)*follow;pose.angle+=(-.12-s.flow*.22-pose.angle)*soft;pose.alpha+=(1-retreat-pose.alpha)*soft;
    this.visualFlow+=(s.flow-this.visualFlow)*(1-Math.exp(-dt/.085));if(s.flow===0&&this.visualFlow<.01)this.visualFlow=0;
    const tip=this.can.nozzle(pose.x,pose.y,pose.angle,.68);this.water.update(ms,{flow:this.visualFlow*pose.alpha,from:tip,to:{x:Math.max(175,Math.min(350,tip.x-35)),y:270-80*s.umbrellaOpen},floor:568,cap:true,roof:s.umbrellaOpen>.55});
    const shift=s.phase==='slide'&&s.slide!==null?gardenRainbowShift(s.slide):0;
@@ -37,7 +37,7 @@
    this.water.draw(g,ms,{cap:true,floor:568});
    if(s.rainbow>0){for(let i=0;i<13;i++){const a=i*2.399+ms/2000,x=260+Math.cos(a)*(130+i*5),y=220+Math.sin(a)*95;g.save();g.globalAlpha=s.rainbow*s.outro*(.2+.35*Math.sin(ms/650+i)**2);g.fillStyle=colors[i%7];g.translate(x,y);g.rotate(ms/1000+i);g.beginPath();g.moveTo(0,-7);g.lineTo(2,-2);g.lineTo(7,0);g.lineTo(2,2);g.lineTo(0,7);g.lineTo(-2,2);g.lineTo(-7,0);g.lineTo(-2,-2);g.closePath();g.fill();g.restore();}}
    const message=s.phase==='rainbow'?(s.rainbowReady?'彩虹来啦！点一下，让我滑下来':'小雨停啦，等一道彩虹慢慢展开'):s.phase==='slide'?'咻——把好心情送给你！':s.phase==='wave'?'谢谢你，今天也要有个好心情呀':s.phase==='drink'?'接一口小雨，甜甜的～':s.umbrella&&s.phase==='rain'?'够啦，要长成大蘑菇啦！':s.phase==='rain'?'把邮包藏好，接住你的小雨滴':'移到帽子上方按住洒水 · 双击结束';
-   SpeechBubble.draw(g,{text:message,opacity:s.outro});
+   if(m.inputSource!=='phone'||['drink','rainbow','slide','wave'].includes(s.phase))SpeechBubble.draw(g,{text:message,opacity:s.outro});
   }
   controls(g,visible){if(!visible&&!this.motion.active)return;g.save();g.fillStyle=this.motion.active?'#e4eedc':'#fbf6e7';g.strokeStyle='#aebc99';g.lineWidth=2;g.beginPath();g.arc(65,548,32,0,Math.PI*2);g.fill();g.stroke();drop(g,65,547,11);if(this.motion.active){g.beginPath();g.arc(457,548,29,0,Math.PI*2);g.fillStyle='#fff7e9';g.fill();g.stroke();g.font='30px sans-serif';g.fillStyle='#9a927c';g.textAlign='center';g.fillText('×',457,558);}g.restore();}
  }
