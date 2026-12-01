@@ -42,7 +42,7 @@ jobs:
       - run: npm ci
       - run: node --test tests/*.test.cjs
       - name: Build native application
-        run: npm run tauri -- build --target ${{ matrix.target }} --bundles ${{ matrix.bundles }}
+        run: npm run tauri -- build --target ${{ matrix.target }} --no-bundle
       - name: Native Windows smoke test
         if: runner.os == 'Windows'
         shell: pwsh
