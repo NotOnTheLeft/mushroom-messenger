@@ -4,6 +4,18 @@
 
 2.1.1 的 Mac 发行包采用固定证书签名，后续版本复用同一身份，并在发布时验证模拟升级。固定自签名不等同于 Apple 公证，首次安装仍可能出现系统提示；从旧临时签名版本升级时，权限可能需要重新授予一次。详见 [打包说明](docs/packaging.md)。
 
+## 下载安装
+
+[下载最新安装包](https://github.com/NotOnTheLeft/mushroom-messenger/releases/latest)，展开页面底部的 Assets：
+
+| 设备 | 下载文件 |
+| --- | --- |
+| Windows x64 | `Windows-x64-setup.exe`（安装版）或 `Windows-x64-portable.zip`（完整解压使用） |
+| Mac Apple 芯片（M 系列） | `aarch64-apple-darwin.dmg` |
+| Mac Intel | `x86_64-apple-darwin.dmg` |
+
+Mac 要求 macOS 13 或以上。Mac 包使用固定自签证书，尚未经过 Apple 公证；系统阻止时先确认来源，再按 DMG 内说明操作。Windows 包未使用商业代码签名。升级前退出旧版，保留原有用户数据。发行页附安装说明与 SHA-256 校验文件，源码和安装包分开保存。
+
 ## 2.1.3 通知、菜单与动作细化
 
 Windows 通知改用本机应用链接打开收件箱，启动时注册或迁移自己的开始菜单入口，避免点击旧 Electron 通知后争抢端口。普通后台启动不自动弹出收件箱，点击通知或再次启动时打开现有收件箱。右键“声音与提醒 → 测试系统通知”可检查点击入口，测试不会创建来信或调用模型。

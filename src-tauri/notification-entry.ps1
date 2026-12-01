@@ -11,12 +11,35 @@ $shell=New-Object -ComObject WScript.Shell
 $explorer=New-Object -ComObject Shell.Application
 function Identity($file){if(Test-Path -LiteralPath $file){$item=$explorer.NameSpace((Split-Path -Parent $file)).ParseName((Split-Path -Leaf $file));return $item.ExtendedProperty('System.AppUserModel.ID')}return ''}
 function ToastIdentity($file){if(Test-Path -LiteralPath $file){$value=$explorer.NameSpace((Split-Path -Parent $file)).ParseName((Split-Path -Leaf $file)).ExtendedProperty('System.AppUserModel.ToastActivatorCLSID');if($null -ne $value){return $value.ToString().Trim('{}')}}return ''}
-function SetIdentity($file){
+function EnsureShortcutType(){
  if(-not ('MushroomShortcutIdentity' -as [type])){
  Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
+using System.Text;
 public static class MushroomShortcutIdentity {
+ [ComImport,Guid("00021401-0000-0000-C000-000000000046")] class ShellLink {}
+ [ComImport,Guid("000214F9-0000-0000-C000-000000000046"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+ interface Link {
+  void GetPath([Out,MarshalAs(UnmanagedType.LPWStr)] StringBuilder path,int count,IntPtr data,uint flags);
+  void GetIDList(out IntPtr list);void SetIDList(IntPtr list);
+  void GetDescription([Out,MarshalAs(UnmanagedType.LPWStr)] StringBuilder text,int count);
+  void SetDescription([MarshalAs(UnmanagedType.LPWStr)] string text);
+  void GetWorkingDirectory([Out,MarshalAs(UnmanagedType.LPWStr)] StringBuilder path,int count);
+  void SetWorkingDirectory([MarshalAs(UnmanagedType.LPWStr)] string path);
+  void GetArguments([Out,MarshalAs(UnmanagedType.LPWStr)] StringBuilder text,int count);
+  void SetArguments([MarshalAs(UnmanagedType.LPWStr)] string text);
+  void GetHotkey(out short key);void SetHotkey(short key);void GetShowCmd(out int cmd);void SetShowCmd(int cmd);
+  void GetIconLocation([Out,MarshalAs(UnmanagedType.LPWStr)] StringBuilder path,int count,out int index);
+  void SetIconLocation([MarshalAs(UnmanagedType.LPWStr)] string path,int index);
+  void SetRelativePath([MarshalAs(UnmanagedType.LPWStr)] string path,uint reserved);
+  void Resolve(IntPtr window,uint flags);void SetPath([MarshalAs(UnmanagedType.LPWStr)] string path);
+ }
+ public static void Create(string file,string exe) {
+  var link=(Link)new ShellLink();
+  try{link.SetPath(exe);link.SetArguments("--open-inbox");link.SetWorkingDirectory(System.IO.Path.GetDirectoryName(exe));link.SetIconLocation(exe,0);link.SetDescription("Mushroom Messenger");((System.Runtime.InteropServices.ComTypes.IPersistFile)link).Save(file,true);}
+  finally{Marshal.FinalReleaseComObject(link);}
+ }
  [StructLayout(LayoutKind.Sequential,Pack=4)] public struct Key { public Guid fmtid; public uint pid; }
  [StructLayout(LayoutKind.Explicit,Size=24)] public struct Variant { [FieldOffset(0)] public ushort vt; [FieldOffset(8)] public IntPtr value; }
  [ComImport,Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
@@ -39,23 +62,18 @@ public static class MushroomShortcutIdentity {
 '@
 
  }
- [MushroomShortcutIdentity]::Set($file,$appId)
 }
+function SetIdentity($file){EnsureShortcutType;[MushroomShortcutIdentity]::Set($file,$appId)}
+function WriteShortcut($file){EnsureShortcutType;[MushroomShortcutIdentity]::Create($file,$exe);SetIdentity $file}
 $oldOwned=(Identity $oldPath) -eq $appId
 $newOwned=(Identity $newPath) -eq $appId
 $changed=$false
+$repairReason='none'
 if((Test-Path -LiteralPath $newPath) -and -not $newOwned){exit 0}
 if(-not $oldOwned -and -not $newOwned){
  New-Item -ItemType Directory -Path $programs -Force|Out-Null
  $freshPath=Join-Path $profileDir 'notification-entry.pending.lnk'
- $fresh=$shell.CreateShortcut($freshPath)
- $fresh.TargetPath=$exe
- $fresh.Arguments='--open-inbox'
- $fresh.WorkingDirectory=Split-Path -Parent $exe
- $fresh.IconLocation=$exe+',0'
- $fresh.Description='蘑菇信使'
- $fresh.Save()
- try{SetIdentity $freshPath}catch{Remove-Item -LiteralPath $freshPath;throw}
+ WriteShortcut $freshPath
  Move-Item -LiteralPath $freshPath -Destination $newPath
  $newOwned=(Identity $newPath) -eq $appId
  if(-not $newOwned){throw 'Cannot register application shortcut identity'}
@@ -65,22 +83,13 @@ if($oldOwned -or $newOwned){
  $source=if($newOwned){$newPath}else{$oldPath}
  $link=$shell.CreateShortcut($source)
  if($link.TargetPath -ne $exe -or $link.Arguments -ne '--open-inbox' -or $oldOwned -or (ToastIdentity $source) -ne '9C17AEEE-CF2A-4F74-B293-71F2B46C6AE8'){
+  $repairReason=('target='+($link.TargetPath -ne $exe)+';arguments='+($link.Arguments -ne '--open-inbox')+';legacy='+$oldOwned+';activator='+((ToastIdentity $source) -ne '9C17AEEE-CF2A-4F74-B293-71F2B46C6AE8'))
   $backup=Join-Path $profileDir ('backups\notification-entry-'+[DateTimeOffset]::Now.ToUnixTimeMilliseconds())
   New-Item -ItemType Directory -Path $backup -Force|Out-Null
   Copy-Item -LiteralPath $source -Destination (Join-Path $backup 'previous.lnk.backup')
   if(-not $newOwned){Copy-Item -LiteralPath $source -Destination $newPath}
-  # WScript shortcut saving uses the active code page on some Windows builds.
-  # Save under an ASCII filename, then move using Unicode-aware filesystem APIs.
   $pendingPath=Join-Path $profileDir 'notification-entry.pending.lnk'
-  Copy-Item -LiteralPath $newPath -Destination $pendingPath -Force
-  $link=$shell.CreateShortcut($pendingPath)
-  $link.TargetPath=$exe
-  $link.Arguments='--open-inbox'
-  $link.WorkingDirectory=Split-Path -Parent $exe
-  $link.IconLocation=$exe+',0'
-  $link.Description='蘑菇信使'
-  $link.Save()
-  SetIdentity $pendingPath
+  WriteShortcut $pendingPath
   Move-Item -LiteralPath $pendingPath -Destination $newPath -Force
   if((Identity $newPath) -ne $appId){Copy-Item -LiteralPath (Join-Path $backup 'previous.lnk.backup') -Destination $source -Force;exit 1}
   if($oldOwned){Remove-Item -LiteralPath $oldPath}
@@ -106,4 +115,4 @@ if($env:MUSHROOM_ENTRY_TEST -ne '1'){
   $protocolRegistered=((Get-Item -LiteralPath $command).GetValue('') -eq $expectedCommand)
  }
 }
-@{toastActivator=(ToastIdentity $newPath);protocolRegistered=$protocolRegistered;registered=((Identity $newPath) -eq $appId);migrated=$changed;installerRequired=(-not($oldOwned -or $newOwned))}|ConvertTo-Json -Compress|Set-Content -LiteralPath (Join-Path $profileDir 'windows-notification-entry.json') -Encoding UTF8
+@{repairReason=$repairReason;toastActivator=(ToastIdentity $newPath);protocolRegistered=$protocolRegistered;registered=((Identity $newPath) -eq $appId);migrated=$changed;installerRequired=(-not($oldOwned -or $newOwned))}|ConvertTo-Json -Compress|Set-Content -LiteralPath (Join-Path $profileDir 'windows-notification-entry.json') -Encoding UTF8
