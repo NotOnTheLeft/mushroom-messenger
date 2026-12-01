@@ -1,0 +1,20 @@
+const test=require('node:test'),assert=require('node:assert/strict'),os=require('node:os');
+const {createHost}=require('../src/native-electron.cjs');
+test('native host keeps window sizing, tray actions and explicit notification clicks',async()=>{
+ const messages=[],host=createHost(m=>messages.push(m),{profile:os.tmpdir()});
+ const {BrowserWindow,Tray,Notification}=host.electron;
+ const pet=new BrowserWindow({width:364,height:420,show:false,transparent:true});
+ pet.loadFile('pet.html');
+ assert.equal(pet.isVisible(),false);
+ assert.deepEqual(messages.find(m=>m.op==='load').args,{page:'pet.html',width:364,height:420});
+ pet.setVisibleOnAllWorkspaces(true);
+ assert.equal(messages.find(m=>m.op==='all-workspaces').args.value,true);
+ const tray=new Tray();let opened=0;tray.on('double-click',()=>opened++);
+ await host.receive({type:'tray-event',event:'click'});assert.equal(opened,0);
+ await host.receive({type:'tray-event',event:'double-click'});assert.equal(opened,1);
+ const note=new Notification({title:'example'});note.on('click',()=>opened++);note.show();
+ assert.equal(opened,1);
+ await host.receive({type:'notification-click',id:note.id});assert.equal(opened,2);
+ note.close();await host.receive({type:'notification-click',id:note.id});assert.equal(opened,2);
+ tray.destroy();await host.receive({type:'tray-event',event:'double-click'});assert.equal(opened,2);
+});

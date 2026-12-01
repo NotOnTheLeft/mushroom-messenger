@@ -14,7 +14,7 @@ dunce = "1"
 tauri-plugin-dialog = "2"
 tauri-plugin-opener = "2"
 tauri-plugin-clipboard-manager = "2"
-tauri-plugin-notification = "2"
+tauri-plugin-notification = "2.8.1"
 tauri-plugin-single-instance = "2"
 
 [target.'cfg(windows)'.dependencies]
