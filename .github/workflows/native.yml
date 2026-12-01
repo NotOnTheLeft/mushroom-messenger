@@ -70,6 +70,9 @@ jobs:
           Copy-Item 'src-tauri/target/${{ matrix.target }}/release/mushroom-messenger.exe' $out
           Copy-Item -Recurse 'src-tauri/resources' "$out/runtime"
           Compress-Archive -Path "$out/*" -DestinationPath 'release/MushroomMessenger-2.0.0-Windows-x64-portable.zip'
+      - name: Build Windows installer
+        if: success() && runner.os == 'Windows'
+        run: npm run tauri -- build --target ${{ matrix.target }} --bundles nsis
       - name: Sign and package macOS build
         if: runner.os == 'macOS'
         shell: bash
@@ -83,6 +86,10 @@ jobs:
           python build/native-smoke.py "$app/Contents/MacOS/mushroom-messenger"
           mkdir -p release/dmg-stage
           /usr/bin/ditto "$app" 'release/dmg-stage/蘑菇信使.app'
+          cp build/native-mac-first-launch.command 'release/dmg-stage/首次启动.command'
+          chmod +x 'release/dmg-stage/首次启动.command'
+          printf '将蘑菇信使拖入 Applications 后打开。若系统阻止未公证应用，在确认来源后运行本盘内的「首次启动.command」。该脚本只验证并处理已安装的蘑菇信使，不修改全局安全设置。\n系统要求：macOS 13 或以上，使用与芯片匹配的版本。\n' > 'release/dmg-stage/安装说明.txt'
+          MUSHROOM_INSTALLED_APP="$PWD/release/dmg-stage/蘑菇信使.app" bash build/native-mac-first-launch.command --check-only
           ln -s /Applications release/dmg-stage/Applications
           /usr/bin/hdiutil create -volname '蘑菇信使' -srcfolder release/dmg-stage -format UDZO 'release/MushroomMessenger-2.0.0-${{ matrix.target }}.dmg'
           /usr/bin/hdiutil verify 'release/MushroomMessenger-2.0.0-${{ matrix.target }}.dmg'
