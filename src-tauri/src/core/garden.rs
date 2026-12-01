@@ -484,10 +484,16 @@ fn handle(
     }
     let control = match s(&value, "type") {
         "position" => {
-            let Some(x) = value["x"].as_f64().filter(|v| v.is_finite() && (0.0..=1.0).contains(v)) else {
+            let Some(x) = value["x"]
+                .as_f64()
+                .filter(|v| v.is_finite() && (0.0..=1.0).contains(v))
+            else {
                 return end(req, 400, json!({}));
             };
-            let Some(y) = value["y"].as_f64().filter(|v| v.is_finite() && (0.0..=1.0).contains(v)) else {
+            let Some(y) = value["y"]
+                .as_f64()
+                .filter(|v| v.is_finite() && (0.0..=1.0).contains(v))
+            else {
                 return end(req, 400, json!({}));
             };
             json!({"type":"position","x":x,"y":y})
