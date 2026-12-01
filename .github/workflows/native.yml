@@ -68,6 +68,8 @@ jobs:
         run: |
           $env:MUSHROOM_HOOK_EXE=(Resolve-Path 'src-tauri/target/${{ matrix.target }}/release/mushroom-messenger.exe').Path
           node --test tests/native-hook.integration.cjs
+          $env:MUSHROOM_SERVICE_EXE=$env:MUSHROOM_HOOK_EXE
+          node --test tests/rust-core.integration.cjs tests/native-service.test.cjs
       - name: Package portable Windows build
         if: always() && runner.os == 'Windows'
         shell: pwsh
@@ -91,6 +93,7 @@ jobs:
           /usr/bin/codesign --force --sign - --timestamp=none --entitlements build/mac-entitlements.plist "$app"
           /usr/bin/codesign --verify --deep --strict "$app"
           MUSHROOM_HOOK_EXE="$PWD/$app/Contents/MacOS/mushroom-messenger" node --test tests/native-hook.integration.cjs
+          MUSHROOM_SERVICE_EXE="$PWD/$app/Contents/MacOS/mushroom-messenger" node --test tests/rust-core.integration.cjs tests/native-service.test.cjs
           python build/native-smoke.py "$app/Contents/MacOS/mushroom-messenger"
           mkdir -p release/dmg-stage
           /usr/bin/ditto "$app" 'release/dmg-stage/蘑菇信使.app'
