@@ -18,7 +18,7 @@ npm run tauri -- build --target aarch64-apple-darwin --bundles app
 
 ## 自动构建与验收
 
-从 2.1.1 起，Mac 发行包使用固定自签名证书，固定身份的公开指纹位于 build/mac-signing-identity.json。build/mac-sign.py 从 GitHub Actions 的 MUSHROOM_SIGNING_P12_BASE64 和 MUSHROOM_SIGNING_PASSWORD 两个 Secrets 使用固定版本、校验 SHA-256 的 rcodesign 直接读取加密证书，校验指纹后签名，再验证模拟升级仍满足同一签名身份。缺失凭据或指纹不符时发布失败，不静默退回临时签名。临时签名工具、私钥及密码文件在结束时清理，构建产物只包含公开签名报告。
+从 2.1.1 起，Mac 发行包使用固定自签名证书，固定身份的公开指纹位于 build/mac-signing-identity.json。build/mac-sign.py 从 GitHub Actions 的 MUSHROOM_SIGNING_P12_BASE64 和 MUSHROOM_SIGNING_PASSWORD 两个 Secrets 读取凭据，使用固定版本、校验 SHA-256 的 rcodesign 直接读取加密证书，校验指纹后签名，再验证模拟升级仍满足同一签名身份。缺失凭据或指纹不符时发布失败，不静默退回临时签名。临时签名工具、私钥及密码文件在结束时清理，构建产物只包含公开签名报告。
 
 2.1.1 验证：提交 `7dc6f506028725a3fec4b9969f8f258ba8e96ca3` 的三平台构建均通过。两种 Mac 架构的应用均通过固定证书指纹、严格签名、模拟版本更新后的同一身份校验，以及签名后的原生启动和功能集成检查，再生成并验证 DMG。native-signing-result.json 记录公开指纹与升级检查结果。此检查不代替实际设备的系统权限迁移验收。
 
