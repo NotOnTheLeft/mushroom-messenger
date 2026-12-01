@@ -1,0 +1,8 @@
+{
+  "identifier": "local.mushroom.messenger",
+  "commonName": "Mushroom Messenger Code Signing",
+  "certificateSha1": "d60b6ef2f53410b63f7d638a07a6a7e88b7e041e",
+  "certificateSha256": "d10398305ffb4ae66f250d19c6a7487d14f70c51826fbfe11dcdc0e68097490c",
+  "type": "self-signed",
+  "notarized": false
+}

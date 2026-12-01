@@ -18,6 +18,10 @@ npm run tauri -- build --target aarch64-apple-darwin --bundles app
 
 ## 自动构建与验收
 
+从 2.1.1 起，Mac 发行包使用固定自签名证书，固定身份的公开指纹位于 build/mac-signing-identity.json。build/mac-sign.py 从 GitHub Actions 的 MUSHROOM_SIGNING_P12_BASE64 和 MUSHROOM_SIGNING_PASSWORD 两个 Secrets 临时导入证书，校验指纹后签名，再验证模拟升级仍满足同一签名身份。缺失凭据或指纹不符时发布失败，不静默退回临时签名。临时钥匙串及私钥文件在结束时清理，构建产物只包含公开签名报告。
+
+维护者应保管同一份证书与密码，后续版本继续复用；私钥不得纳入源码、运行时资源或构建产物。固定自签名用于保持更新身份，不等同于 Apple Developer ID 或公证，首次安装仍可能被系统拦截。从旧临时签名版迁移时，系统权限可能需要重新授予一次。自行 fork 发布需配置自己的代码签名证书，并同步公开指纹和首次启动脚本中的身份约束。
+
 .github/workflows/native.yml 分别构建 Windows x64、macOS Apple 芯片和 Intel。Windows 提供便携 ZIP 和 NSIS 安装包，Mac 在系统本机签名并验证后生成拖拽式 DMG。文件名包含版本和架构。DMG 内保留首次启动脚本：先拖入 Applications，确认来源后可运行脚本，只验证并处理该应用的隔离标记，不修改系统全局安全设置。macOS 自签名不等于 Apple Developer ID 签名或公证，公开分发仍需开发者证书和公证。
 
 运行 python build/native-smoke.py <可执行程序>，使用独立临时数据目录、空 Codex 目录与随机 Hooks 端口，检查原生桥接、后台启动、洒水、思考动作、合并菜单、收信和预览。不会读写日常来信或修改用户的 Hooks。工作流中 Mac Intel 目标可能经 Rosetta 运行，不能据此宣称 Intel 实机验收。

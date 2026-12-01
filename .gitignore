@@ -17,6 +17,8 @@ node_modules/
 !/build/native-smoke.py
 !/build/native-mac-first-launch.command
 !/build/cleanup-native-scratch.py
+!/build/mac-sign.py
+!/build/mac-signing-identity.json
 __pycache__/
 *.pyc
 

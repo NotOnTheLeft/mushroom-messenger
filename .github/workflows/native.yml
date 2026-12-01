@@ -83,20 +83,22 @@ jobs:
           New-Item -ItemType Directory -Path $out -Force | Out-Null
           Copy-Item 'src-tauri/target/${{ matrix.target }}/release/mushroom-messenger.exe' $out
           Copy-Item -Recurse 'src-tauri/resources' "$out/runtime"
-          Compress-Archive -Path "$out/*" -DestinationPath 'release/MushroomMessenger-2.1.0-Windows-x64-portable.zip'
+          Compress-Archive -Path "$out/*" -DestinationPath 'release/MushroomMessenger-2.1.1-Windows-x64-portable.zip'
       - name: Build Windows installer
         if: success() && runner.os == 'Windows'
         run: npm run tauri -- build --target ${{ matrix.target }} --bundles nsis
       - name: Sign and package macOS build
         if: runner.os == 'macOS'
         shell: bash
+        env:
+          MUSHROOM_SIGNING_P12_BASE64: ${{ secrets.MUSHROOM_SIGNING_P12_BASE64 }}
+          MUSHROOM_SIGNING_PASSWORD: ${{ secrets.MUSHROOM_SIGNING_PASSWORD }}
         run: |
           set -euo pipefail
           app="src-tauri/target/${{ matrix.target }}/release/bundle/macos/蘑菇信使.app"
           test -d "$app"
           python build/cleanup-native-scratch.py --target '${{ matrix.target }}'
-          /usr/bin/codesign --force --sign - --timestamp=none --entitlements build/mac-entitlements.plist "$app"
-          /usr/bin/codesign --verify --deep --strict "$app"
+          python build/mac-sign.py "$app"
           MUSHROOM_HOOK_EXE="$PWD/$app/Contents/MacOS/mushroom-messenger" node --test tests/native-hook.integration.cjs
           rustc --edition 2021 -O tests/fixtures/codex-rpc.rs -o "$RUNNER_TEMP/mushroom-codex-fixture"
           MUSHROOM_FAKE_CODEX="$RUNNER_TEMP/mushroom-codex-fixture" MUSHROOM_SERVICE_EXE="$PWD/$app/Contents/MacOS/mushroom-messenger" node --test tests/rust-core.integration.cjs tests/rust-account.integration.cjs tests/native-service.test.cjs
@@ -108,8 +110,8 @@ jobs:
           printf '将蘑菇信使拖入 Applications 后打开。若系统阻止未公证应用，在确认来源后运行本盘内的「首次启动.command」。该脚本只验证并处理已安装的蘑菇信使，不修改全局安全设置。\n系统要求：macOS 13 或以上，使用与芯片匹配的版本。\n' > 'release/dmg-stage/安装说明.txt'
           MUSHROOM_INSTALLED_APP="$PWD/release/dmg-stage/蘑菇信使.app" bash build/native-mac-first-launch.command --check-only
           ln -s /Applications release/dmg-stage/Applications
-          /usr/bin/hdiutil create -volname '蘑菇信使' -srcfolder release/dmg-stage -format UDZO 'release/MushroomMessenger-2.1.0-${{ matrix.target }}.dmg'
-          /usr/bin/hdiutil verify 'release/MushroomMessenger-2.1.0-${{ matrix.target }}.dmg'
+          /usr/bin/hdiutil create -volname '蘑菇信使' -srcfolder release/dmg-stage -format UDZO 'release/MushroomMessenger-2.1.1-${{ matrix.target }}.dmg'
+          /usr/bin/hdiutil verify 'release/MushroomMessenger-2.1.1-${{ matrix.target }}.dmg'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -119,6 +121,7 @@ jobs:
             release/*.zip
             release/*.dmg
             native-smoke-result.json
+            native-signing-result.json
             src-tauri/Cargo.lock
             src-tauri/src/**/*.rs
             src-tauri/src/*.rs

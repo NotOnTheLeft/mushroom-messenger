@@ -11,11 +11,12 @@ if [[ "$IDENTIFIER" != 'local.mushroom.messenger' ]]; then
   printf '应用标识不匹配，已停止。\n'
   exit 1
 fi
-/usr/bin/codesign --verify --deep --strict "$APP_PATH"
+REQUIREMENT='identifier "local.mushroom.messenger" and certificate leaf = H"d60b6ef2f53410b63f7d638a07a6a7e88b7e041e"'
+/usr/bin/codesign --verify --deep --strict --all-architectures -R "=$REQUIREMENT" "$APP_PATH"
 if /usr/bin/xattr -p com.apple.quarantine "$APP_PATH" >/dev/null 2>&1; then
   /usr/bin/xattr -r -d com.apple.quarantine "$APP_PATH"
 fi
-/usr/bin/codesign --verify --deep --strict "$APP_PATH"
+/usr/bin/codesign --verify --deep --strict --all-architectures -R "=$REQUIREMENT" "$APP_PATH"
 if [[ "${1:-}" != '--check-only' ]]; then
   /usr/bin/open "$APP_PATH"
 fi
