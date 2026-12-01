@@ -27,7 +27,10 @@ function frame(ms){g.clearRect(0,0,520,600);let pose=state?.pose||'idle';const f
  const note=alert&&ms<alertUntil?alert:state?.letters.find(n=>!n.read);if(note){SpeechBubble.draw(g,{label:(note.source==='codex'?'Codex':'Claude')+' · '+note.project,text:note.title,kind:note.kind});}else if(companionNotice&&ms<companionNoticeUntil&&pose==='idle'&&!garden.active){SpeechBubble.draw(g,{text:companionNotice});}else if(focused){const left=Math.max(0,Math.ceil((state.companion.focus.endAt-Date.now())/1000));SpeechBubble.draw(g,{label:'一起专注',text:Math.floor(left/60)+':'+String(left%60).padStart(2,'0')+' · 安静写信中'});}else if(pose==='working'){SpeechBubble.draw(g,{text:'正在替你认真写信…'});}
 
  requestAnimationFrame(frame);}requestAnimationFrame(frame);
-function hit(e){const b=canvas.getBoundingClientRect(),x=Math.floor((e.clientX-b.left)*520/b.width),y=Math.floor((e.clientY-b.top)*600/b.height);return x>=0&&y>=0&&x<520&&y<600&&g.getImageData(x,y,1,1).data[3]>12;}
+function hitPoint(x,y){return x>=0&&y>=0&&x<520&&y<600&&g.getImageData(Math.floor(x),Math.floor(y),1,1).data[3]>12;}
+function hit(e){const p=coords(e);return hitPoint(p.x,p.y);}
+// Native cursor tracking also works when Windows stops forwarding mousemove through the transparent window.
+window.messenger.onPointer?.(p=>{if(dragging)return;if(garden.active){if(p.inside)gardenArt.pointer={x:p.x,y:p.y};return;}ignore=!p.inside||!hitPoint(p.x,p.y);window.messenger.ignore(ignore);});
 function coords(e){const b=canvas.getBoundingClientRect();return{x:(e.clientX-b.left)*520/b.width,y:(e.clientY-b.top)*600/b.height};}
 window.addEventListener('mousemove',e=>{if(dragging)return;const p=coords(e);if(garden.active){gardenArt.pointer=p;return;}const next=!hit(e);if(next!==ignore){ignore=next;window.messenger.ignore(next);if(!next&&state?.pose==='idle'&&state.preferences.idleMotion!==false){idleMotion.hover(performance.now(),p.x<260?-1:1);}}});
 window.addEventListener('mouseleave',()=>{if(wateringPointer){wateringPointer=false;garden.water(0,performance.now());}if(!dragging&&!garden.active){ignore=true;window.messenger.ignore(true);}});

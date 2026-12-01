@@ -1,7 +1,7 @@
 (function(root){'use strict';
  const colors=['#e88b82','#edb276','#eadb88','#a7c89b','#8cc4cd','#a1a9d4','#c7a1c9'];
  function ellipse(g,x,y,rx,ry,color,stroke){g.beginPath();g.ellipse(x,y,rx,ry,0,0,Math.PI*2);g.fillStyle=color;g.fill();if(stroke){g.strokeStyle=stroke;g.lineWidth=3;g.stroke();}}
- function leaf(g,x,y,size,rotation=0){g.save();g.translate(x,y);g.rotate(rotation);g.fillStyle='#9daf72';g.strokeStyle='#61794d';g.lineWidth=3;g.beginPath();g.moveTo(-size,0);g.bezierCurveTo(-size*.4,-size*.65,size*.55,-size*.55,size,0);g.bezierCurveTo(size*.4,size*.55,-size*.55,size*.5,-size,0);g.fill();g.stroke();g.beginPath();g.moveTo(-size,0);g.lineTo(size,0);g.stroke();g.restore();}
+ function leaf(g,x,y,size,rotation=0){NaturalLeaf.draw(g,x,y,size,rotation);}
  function drop(g,x,y,size,alpha=1){g.save();g.globalAlpha=alpha;g.fillStyle='#86bdcf';g.beginPath();g.moveTo(x,y-size);g.bezierCurveTo(x-size,y,x-size*.5,y+size,x,y+size);g.bezierCurveTo(x+size*.5,y+size,x+size,y,x,y-size);g.fill();g.restore();}
  class GardenArt{
   constructor(motion){this.motion=motion;this.pointer={x:385,y:175};this.last={};this.water=new WaterParticles();this.can=new WateringCan();this.waterSession=null;this.lastFrame=null;this.visualFlow=0;this.canPose={x:385,y:135,angle:-.12,alpha:0};}

@@ -1,5 +1,5 @@
 (function(root){'use strict';
- const leaf=(g,x,y,size,angle=0)=>{g.save();g.translate(x,y);g.rotate(angle);g.beginPath();g.moveTo(-size,0);g.bezierCurveTo(-size*.2,-size*.8,size*.7,-size*.6,size,0);g.bezierCurveTo(size*.2,size*.7,-size*.7,size*.6,-size,0);g.fillStyle='#a8ba87';g.strokeStyle='#738960';g.lineWidth=2;g.fill();g.stroke();g.beginPath();g.moveTo(-size,0);g.lineTo(size,0);g.stroke();g.restore();};
+ const leaf=(g,x,y,size,angle=0)=>NaturalLeaf.draw(g,x,y,size,angle);
  const oval=(g,x,y,rx,ry,color)=>{g.fillStyle=color;g.beginPath();g.ellipse(x,y,rx,ry,0,0,Math.PI*2);g.fill();};
  class CompanionArt{
   constructor(){this.can=typeof WateringCan==='function'?new WateringCan():null;}
