@@ -7,6 +7,12 @@ pub mod usage;
 use models::*;
 use serde_json::{json, Value};
 pub fn fixture(input: Value) -> Value {
+    if s(&input, "model") == "policy" {
+        let mut policy = Policy::default();
+        return json!(input["ops"].as_array().unwrap_or(&vec![]).iter().map(|op| {
+            policy.decide(&op["note"], &op["preferences"], op["now"].as_i64().unwrap_or_else(now))
+        }).collect::<Vec<_>>());
+    }
     if s(&input, "model") == "scan" {
         let root = std::path::PathBuf::from(s(&input, "root"));
         let valid = root
