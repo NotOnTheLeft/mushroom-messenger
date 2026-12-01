@@ -29,3 +29,10 @@ __pycache__/
 *.key
 .DS_Store
 Thumbs.db
+
+# Native build inputs are source; generated runtimes stay local.
+!/package.json
+!/package-lock.json
+/dist/
+/src-tauri/target/
+/src-tauri/resources/

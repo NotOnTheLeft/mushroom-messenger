@@ -1,0 +1,92 @@
+name: Native desktop build
+on:
+  workflow_dispatch:
+  push:
+    branches: [codex/native-webview]
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            bundles: nsis
+          - os: macos-latest
+            target: aarch64-apple-darwin
+            bundles: app
+          - os: macos-latest
+            target: x86_64-apple-darwin
+            bundles: app
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    env:
+      MUSHROOM_NATIVE_TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.17.0'
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+      - run: npm ci
+      - run: node --test tests/*.test.cjs
+      - name: Build native application
+        run: npm run tauri -- build --target ${{ matrix.target }} --bundles ${{ matrix.bundles }}
+      - name: Native Windows smoke test
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $exe=Resolve-Path 'src-tauri/target/${{ matrix.target }}/release/mushroom-messenger.exe'
+          $out=Join-Path $env:RUNNER_TEMP 'mushroom-smoke.json'
+          $proc=Start-Process -FilePath $exe -ArgumentList @('--smoke','--smoke-output',$out) -WindowStyle Hidden -PassThru
+          if (-not $proc.WaitForExit(60000)) { Stop-Process -Id $proc.Id; throw 'Native smoke timeout' }
+          if (-not (Test-Path $out)) { throw 'Native smoke result missing' }
+          $result=Get-Content $out -Raw
+          Write-Output $result
+          if ($proc.ExitCode -ne 0 -or $result -match '"ok": false|"timeout": true') { throw 'Native smoke failed' }
+          Copy-Item $out 'native-smoke-result.json'
+      - name: Package portable Windows build
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $out='release/native-Windows-x64'
+          New-Item -ItemType Directory -Path $out -Force | Out-Null
+          Copy-Item 'src-tauri/target/${{ matrix.target }}/release/mushroom-messenger.exe' $out
+          Copy-Item -Recurse 'src-tauri/resources' "$out/runtime"
+          Compress-Archive -Path "$out/*" -DestinationPath 'release/MushroomMessenger-2.0.0-Windows-x64-portable.zip'
+      - name: Sign and package macOS build
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          app="src-tauri/target/${{ matrix.target }}/release/bundle/macos/蘑菇信使.app"
+          test -d "$app"
+          /usr/bin/codesign --force --sign - --timestamp=none --entitlements build/mac-entitlements.plist "$app/Contents/Resources/runtime/mushroom-node"
+          /usr/bin/codesign --force --sign - --timestamp=none --entitlements build/mac-entitlements.plist "$app"
+          /usr/bin/codesign --verify --deep --strict "$app"
+          mkdir -p release/dmg-stage
+          /usr/bin/ditto "$app" 'release/dmg-stage/蘑菇信使.app'
+          ln -s /Applications release/dmg-stage/Applications
+          /usr/bin/hdiutil create -volname '蘑菇信使' -srcfolder release/dmg-stage -format UDZO 'release/MushroomMessenger-2.0.0-${{ matrix.target }}.dmg'
+          /usr/bin/hdiutil verify 'release/MushroomMessenger-2.0.0-${{ matrix.target }}.dmg'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-${{ matrix.target }}
+          path: |
+            src-tauri/target/${{ matrix.target }}/release/bundle/nsis/*.exe
+            release/*.zip
+            release/*.dmg
+            native-smoke-result.json
+          if-no-files-found: ignore

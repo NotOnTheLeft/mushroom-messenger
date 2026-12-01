@@ -1,0 +1,85 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+use std::{collections::HashMap, io::{BufRead,BufReader,Write}, path::PathBuf, process::{Child,ChildStdin,Command,Stdio}, sync::{Arc,Mutex,Condvar,mpsc,atomic::{AtomicBool,AtomicU64,Ordering}}, time::Duration};
+use serde_json::{json,Value};
+use tauri::{Manager,Emitter,LogicalPosition,LogicalSize,WebviewUrl,WebviewWindowBuilder,menu::{Menu,MenuItem,MenuItemKind,CheckMenuItem,Submenu,PredefinedMenuItem},tray::TrayIconBuilder};
+use tauri_plugin_dialog::{DialogExt,MessageDialogButtons,MessageDialogKind};
+use tauri_plugin_opener::OpenerExt;
+use tauri_plugin_clipboard_manager::ClipboardExt;
+use tauri_plugin_notification::NotificationExt;
+
+struct Backend { input:Mutex<Option<ChildStdin>>, child:Mutex<Child>, pending:Mutex<HashMap<u64,mpsc::Sender<Result<Value,String>>>>, sequence:AtomicU64, ready:Mutex<bool>, signal:Condvar }
+impl Backend {
+ fn send(&self,value:Value)->Result<(),String>{let mut lock=self.input.lock().map_err(|_|"后端连接不可用")?;let pipe=lock.as_mut().ok_or("后台服务已退出")?;writeln!(pipe,"{}",value).and_then(|_|pipe.flush()).map_err(|_|"无法连接后台服务".to_string())}
+ fn request(&self,window:&str,channel:String,args:Vec<Value>,mode:String)->Result<Value,String>{let mut ready=self.ready.lock().map_err(|_|"后台服务不可用")?;if !*ready{let (r,_)=self.signal.wait_timeout_while(ready,Duration::from_secs(15),|v| !*v).map_err(|_|"后台启动失败")?;ready=r;}if !*ready{return Err("后台服务还没准备好，请稍后再试。".into());}drop(ready);let id=self.sequence.fetch_add(1,Ordering::Relaxed);let(tx,rx)=mpsc::channel();self.pending.lock().unwrap().insert(id,tx);self.send(json!({"type":"request","id":id,"window":window,"channel":channel,"args":args,"mode":mode}))?;match rx.recv_timeout(Duration::from_secs(130)){Ok(result)=>result,Err(_)=>{self.pending.lock().unwrap().remove(&id);Err("操作超时，请重试。".into())}}}
+ fn stop(&self){let _=self.send(json!({"type":"shutdown"}));self.input.lock().unwrap().take();for _ in 0..20{if self.child.lock().unwrap().try_wait().ok().flatten().is_some(){return;}std::thread::sleep(Duration::from_millis(50));}let _=self.child.lock().unwrap().kill();}
+}
+struct NativeState { backend:Arc<Backend>, dragging:AtomicBool, drag_origin:Mutex<Option<(f64,f64)>>, menu:Mutex<Option<Menu<tauri::Wry>>>, smoke:bool, smoke_output:PathBuf, smoke_reports:Mutex<HashMap<String,Value>> }
+fn string<'a>(v:&'a Value,key:&str)-> &'a str {v.get(key).and_then(Value::as_str).unwrap_or("")}
+fn number(v:&Value,key:&str)->f64{v.get(key).and_then(Value::as_f64).unwrap_or(0.)}
+
+fn menu_item(app:&tauri::AppHandle,v:&Value)->tauri::Result<MenuItemKind<tauri::Wry>>{
+ let id=string(v,"id");let label=string(v,"label");let enabled=v["enabled"].as_bool().unwrap_or(true);
+ if let Some(children)=v["submenu"].as_array(){let submenu=Submenu::with_id(app,id,label,enabled)?;for item in children{submenu.append(&menu_item(app,item)?)?;}return Ok(MenuItemKind::Submenu(submenu));}
+ match string(v,"type") {"separator"=>Ok(MenuItemKind::Predefined(PredefinedMenuItem::separator(app)?)),"checkbox"|"radio"=>Ok(MenuItemKind::Check(CheckMenuItem::with_id(app,id,label,enabled,v["checked"].as_bool().unwrap_or(false),None::<&str>)?)),_=>Ok(MenuItemKind::MenuItem(MenuItem::with_id(app,id,label,enabled,None::<&str>)?))}
+}
+fn make_menu(app:&tauri::AppHandle,entries:&Value)->tauri::Result<Menu<tauri::Wry>>{let menu=Menu::new(app)?;if let Some(items)=entries.as_array(){for item in items{menu.append(&menu_item(app,item)?)?;}}Ok(menu)}
+fn native_effect(app:tauri::AppHandle,message:Value){let handle=app.clone();let _=app.run_on_main_thread(move||{
+ let op=string(&message,"op");let label=string(&message,"window");let args=&message["args"];let win=handle.get_webview_window(label);
+ match op {
+ "load" if label=="inbox"=>{if handle.get_webview_window("inbox").is_none(){let _=WebviewWindowBuilder::new(&handle,"inbox",WebviewUrl::App("inbox.html".into())).title("蘑菇信使 · 收件箱").inner_size(number(args,"width"),number(args,"height")).min_inner_size(680.,520.).visible(true).build();}},
+ "show"=>{if let Some(w)=win{let _=w.show();if args["focus"].as_bool().unwrap_or(false){let _=w.set_focus();}}},"focus"=>{if let Some(w)=win{let _=w.set_focus();}},"hide"=>{if let Some(w)=win{let _=w.hide();}},
+ "position"=>{if let Some(w)=win{let _=w.set_position(LogicalPosition::new(number(args,"x"),number(args,"y")));}},"size"=>{if let Some(w)=win{let _=w.set_size(LogicalSize::new(number(args,"width"),number(args,"height")));}},"resizable"=>{if let Some(w)=win{let _=w.set_resizable(args["value"].as_bool().unwrap_or(false));}},"top"=>{if let Some(w)=win{let _=w.set_always_on_top(args["value"].as_bool().unwrap_or(true));}},"ignore"=>{if let Some(w)=win{let _=w.set_ignore_cursor_events(args["value"].as_bool().unwrap_or(true));}},
+ "clipboard"=>{let _=handle.clipboard().write_text(string(args,"text"));},
+ "tooltip"=>{if let Some(tray)=handle.tray_by_id("messenger"){let _=tray.set_tooltip(Some(string(args,"text")));}},
+ "tray-menu"|"popup-menu"=>{if let Ok(menu)=make_menu(&handle,&args["entries"]){if let Some(state)=handle.try_state::<NativeState>(){*state.menu.lock().unwrap()=Some(menu.clone());}if op=="tray-menu"{if let Some(tray)=handle.tray_by_id("messenger"){let _=tray.set_menu(Some(menu));}}else if let Some(w)=win{let _=w.popup_menu(&menu);}}},
+ "notification"=>{let _=handle.notification().builder().title(string(args,"title")).body(string(args,"body")).show();},
+ "error-dialog"=>{handle.dialog().message(string(args,"message")).title(string(args,"title")).kind(MessageDialogKind::Error).show(|_|{});},
+ "exit"=>handle.exit(0),_=>{}
+ }
+ });}
+fn native_request(app:tauri::AppHandle,backend:Arc<Backend>,m:Value){std::thread::spawn(move||{let args=&m["args"];let result:Result<Value,String>=match string(&m,"op"){
+ "open-path"=>app.opener().open_path(string(args,"path"),None::<&str>).map(|_|json!("")).map_err(|e|e.to_string()),
+ "dialog-open"=>{let builder=app.dialog().file().set_title(string(args,"title"));let selection=if args["properties"].as_array().map(|p|p.iter().any(|v|v=="openDirectory")).unwrap_or(false){builder.blocking_pick_folder()}else{builder.blocking_pick_file()};let paths:Vec<String>=selection.and_then(|p|p.into_path().ok()).map(|p|vec![p.to_string_lossy().into_owned()]).unwrap_or_default();Ok(json!({"canceled":paths.is_empty(),"filePaths":paths}))},
+ "dialog-confirm"=>{let text=format!("{}\n\n{}",string(args,"message"),string(args,"detail"));let confirmed=app.dialog().message(text).title(string(args,"title")).kind(MessageDialogKind::Warning).buttons(MessageDialogButtons::OkCancel).blocking_show();Ok(json!({"response":if confirmed{0}else{1}}))},
+ _=>Err("未知的系统操作".into())};let message=match result{Ok(value)=>json!({"type":"native-reply","id":m["id"],"value":value}),Err(error)=>json!({"type":"native-reply","id":m["id"],"error":error})};let _=backend.send(message);});}
+
+#[tauri::command]
+async fn messenger_request(window:tauri::WebviewWindow,state:tauri::State<'_,NativeState>,channel:String,args:Vec<Value>,mode:String)->Result<Value,String>{
+ let label=window.label().to_owned();if !["pet","inbox"].contains(&label.as_str())||!["invoke","send"].contains(&mode.as_str()){return Err("无效的请求来源".into());}
+ if channel=="drag-start"&&label=="pet"{state.dragging.store(true,Ordering::Relaxed);if let Ok(p)=window.cursor_position(){*state.drag_origin.lock().unwrap()=Some((p.x,p.y));}}
+ if channel=="drag-end"&&label=="pet"{state.dragging.store(false,Ordering::Relaxed);}
+ let backend=state.backend.clone();tauri::async_runtime::spawn_blocking(move||backend.request(&label,channel,args,mode)).await.map_err(|e|e.to_string())?
+}
+#[tauri::command]
+fn native_smoke_result(app:tauri::AppHandle,window:tauri::WebviewWindow,state:tauri::State<NativeState>,report:Value)->Result<(),String>{if !state.smoke{return Err("测试模式未开启".into());}let mut reports=state.smoke_reports.lock().unwrap();reports.insert(window.label().to_string(),report);if reports.len()>=2{let value=json!({"reports":*reports});std::fs::write(&state.smoke_output,serde_json::to_vec_pretty(&value).unwrap()).map_err(|e|e.to_string())?;let failed=reports.values().any(|r|r["ok"]!=true);app.exit(if failed{1}else{0});}Ok(())}
+fn legacy_profile()->PathBuf{if let Some(p)=std::env::var_os("MUSHROOM_PROFILE"){return p.into();}#[cfg(windows)]{PathBuf::from(std::env::var_os("APPDATA").unwrap_or_default()).join("蘑菇信使")}#[cfg(target_os="macos")]{PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join("Library/Application Support/蘑菇信使")}#[cfg(not(any(windows,target_os="macos")))]{PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".config/蘑菇信使")}}
+fn spawn_backend(app:&tauri::AppHandle,profile:&PathBuf)->Result<Arc<Backend>,Box<dyn std::error::Error>>{
+ let root=app.path().resource_dir()?.join("runtime");let node=root.join(if cfg!(windows){"mushroom-node.exe"}else{"mushroom-node"});let script=root.join("service/native-service.cjs");let mut command=Command::new(node);command.arg(script).env("MUSHROOM_PROFILE",profile).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
+ if let Some(w)=app.get_webview_window("pet"){if let Ok(Some(m))=w.primary_monitor(){let scale=m.scale_factor();let area=m.work_area();command.env("MUSHROOM_DISPLAY",json!({"x":area.position.x as f64/scale,"y":area.position.y as f64/scale,"width":area.size.width as f64/scale,"height":area.size.height as f64/scale}).to_string());}}
+ #[cfg(windows)]{use std::os::windows::process::CommandExt;command.creation_flags(0x08000000);}
+ let mut child=command.spawn()?;let input=child.stdin.take();let output=child.stdout.take().ok_or("Missing backend pipe")?;let backend=Arc::new(Backend{input:Mutex::new(input),child:Mutex::new(child),pending:Mutex::new(HashMap::new()),sequence:AtomicU64::new(1),ready:Mutex::new(false),signal:Condvar::new()});let clone=backend.clone();let handle=app.clone();std::thread::spawn(move||{
+ for line in BufReader::new(output).lines().map_while(Result::ok){if line.len()>4*1024*1024{continue;}let Ok(m)=serde_json::from_str::<Value>(&line)else{continue};match string(&m,"type"){
+ "reply"=>{if let Some(id)=m["id"].as_u64(){if let Some(sender)=clone.pending.lock().unwrap().remove(&id){let value=if let Some(error)=m["error"].as_str(){Err(error.to_owned())}else{Ok(m["value"].clone())};let _=sender.send(value);}}},
+ "ready"=>{*clone.ready.lock().unwrap()=true;clone.signal.notify_all();},
+ "event"=>{let name=string(&m,"name");if string(&m,"window")=="all"{let _=handle.emit(name,m["value"].clone());}else{let _=handle.emit_to(string(&m,"window"),name,m["value"].clone());}},
+ "effect"=>native_effect(handle.clone(),m),"native-request"=>native_request(handle.clone(),clone.clone(),m),
+ "fatal"=>{let _=handle.emit("backend-error",json!({"message":string(&m,"error")}));},_=>{}
+ }}let mut pending=clone.pending.lock().unwrap();for(_,sender)in pending.drain(){let _=sender.send(Err("后台服务已断开，请重启蘑菇信使。".into()));}
+ });Ok(backend)
+}
+#[cfg(windows)]fn mouse_down()->bool{unsafe{windows_sys::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState(1)<0}}
+#[cfg(target_os="macos")]fn mouse_down()->bool{#[link(name="CoreGraphics",kind="framework")]extern "C"{fn CGEventSourceButtonState(state:i32,button:u32)->bool;}unsafe{CGEventSourceButtonState(0,0)}}
+#[cfg(not(any(windows,target_os="macos")))]fn mouse_down()->bool{true}
+fn track_pointer(app:tauri::AppHandle){std::thread::spawn(move||loop{std::thread::sleep(Duration::from_millis(if app.state::<NativeState>().dragging.load(Ordering::Relaxed){16}else{100}));let Some(w)=app.get_webview_window("pet")else{break};let(Ok(cursor),Ok(position),Ok(size),Ok(scale))=(w.cursor_position(),w.inner_position(),w.inner_size(),w.scale_factor())else{continue};let state=app.state::<NativeState>();let dragging=state.dragging.load(Ordering::Relaxed);let backend=state.backend.clone();let _=backend.send(json!({"type":"native-state","window":"pet","bounds":{"x":position.x as f64/scale,"y":position.y as f64/scale,"width":size.width as f64/scale,"height":size.height as f64/scale},"cursor":{"x":cursor.x/scale,"y":cursor.y/scale}}));
+ if dragging&&!mouse_down(){state.dragging.store(false,Ordering::Relaxed);let origin=state.drag_origin.lock().unwrap().take().unwrap_or((cursor.x,cursor.y));let moved=(cursor.x-origin.0).hypot(cursor.y-origin.1)>=5.*scale;let _=backend.send(json!({"type":"request","id":0,"window":"pet","channel":"drag-end","mode":"send","args":[]}));let _=app.emit_to("pet","native-drag-end",json!({"moved":moved,"clientX":(cursor.x-position.x as f64)/scale,"clientY":(cursor.y-position.y as f64)/scale}));}
+ if let Some(inbox)=app.get_webview_window("inbox"){let _=backend.send(json!({"type":"native-state","window":"inbox","focused":inbox.is_focused().unwrap_or(false),"visible":inbox.is_visible().unwrap_or(false)}));}
+ });}
+fn main(){let args:Vec<String>=std::env::args().collect();let smoke=args.iter().any(|a|a=="--smoke");let output=args.windows(2).find(|a|a[0]=="--smoke-output").map(|a|PathBuf::from(&a[1])).unwrap_or_else(||std::env::temp_dir().join("mushroom-native-smoke.json"));
+ let builder=tauri::Builder::default().plugin(tauri_plugin_single_instance::init(|app,_,_|{if let Some(w)=app.get_webview_window("pet"){let _=w.show();}})).plugin(tauri_plugin_dialog::init()).plugin(tauri_plugin_opener::init()).plugin(tauri_plugin_clipboard_manager::init()).plugin(tauri_plugin_notification::init()).invoke_handler(tauri::generate_handler![messenger_request,native_smoke_result])
+ .on_page_load(move|webview,payload|{if smoke&&payload.event()==tauri::webview::PageLoadEvent::Finished{let script=if webview.label()=="pet"{include_str!("../native-smoke-pet.js")}else{include_str!("../native-smoke-inbox.js")};let _=webview.eval(script);}})
+ .setup(move|app|{#[cfg(target_os="macos")]app.set_activation_policy(tauri::ActivationPolicy::Accessory);let profile=if smoke{let p=std::env::temp_dir().join(format!("mushroom-smoke-{}",std::process::id()));std::fs::create_dir_all(p.join("empty-codex"))?;std::fs::write(p.join("codex-usage-settings.json"),json!({"root":p.join("empty-codex"),"mode":"device"}).to_string())?;std::fs::write(p.join("postbox.json"),json!({"sessions":{},"letters":[],"preferences":{"sound":false,"voice":false,"notifications":false}}).to_string())?;let listener=std::net::TcpListener::bind("127.0.0.1:0")?;std::env::set_var("MUSHROOM_PORT",listener.local_addr()?.port().to_string());p}else{legacy_profile()};let backend=spawn_backend(app.handle(),&profile)?;app.manage(NativeState{backend,dragging:AtomicBool::new(false),drag_origin:Mutex::new(None),menu:Mutex::new(None),smoke,smoke_output:output.clone(),smoke_reports:Mutex::new(HashMap::new())});
+ TrayIconBuilder::with_id("messenger").icon(tauri::image::Image::from_bytes(include_bytes!("../icons/icon.png"))?).tooltip("蘑菇信使").on_menu_event(|app,event|{let state=app.state::<NativeState>();let checked=state.menu.lock().unwrap().as_ref().and_then(|m|m.get(&event.id)).and_then(|i|i.as_check_menuitem().and_then(|c|c.is_checked().ok())).unwrap_or(false);let _=state.backend.send(json!({"type":"menu","id":event.id.as_ref(),"checked":checked}));}).build(app)?;
+ track_pointer(app.handle().clone());if smoke{let handle=app.handle().clone();std::thread::spawn(move||{std::thread::sleep(Duration::from_secs(45));let state=handle.state::<NativeState>();let reports=state.smoke_reports.lock().unwrap();if reports.len()<2{let _=std::fs::write(&state.smoke_output,json!({"timeout":true,"reports":*reports}).to_string());handle.exit(2);}});}Ok(())})
+ .on_window_event(|window,event|{if matches!(event,tauri::WindowEvent::Destroyed){if let Some(state)=window.app_handle().try_state::<NativeState>(){let _=state.backend.send(json!({"type":"closed","window":window.label()}));}}});
+ let app=builder.build(tauri::generate_context!()).expect("Unable to initialize Mushroom Messenger");app.run(|app,event|{if matches!(event,tauri::RunEvent::Exit){if let Some(state)=app.try_state::<NativeState>(){state.backend.stop();}}});
+}

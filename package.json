@@ -1,0 +1,13 @@
+{
+  "name": "mushroom-messenger-desktop",
+  "version": "2.0.0",
+  "private": true,
+  "scripts": {
+    "build": "python build/prepare-native.py",
+    "tauri": "tauri",
+    "test": "node --test tests/*.test.cjs"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.10.0"
+  }
+}
