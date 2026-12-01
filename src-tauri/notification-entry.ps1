@@ -7,7 +7,6 @@ if(-not (Test-Path -LiteralPath $exe) -or -not (Test-Path -LiteralPath $profileD
 $programs=Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs'
 $oldPath=Join-Path $programs 'Electron.lnk'
 $newPath=Join-Path $programs '蘑菇信使.lnk'
-$shell=New-Object -ComObject WScript.Shell
 $explorer=New-Object -ComObject Shell.Application
 function Identity($file){if(Test-Path -LiteralPath $file){$item=$explorer.NameSpace((Split-Path -Parent $file)).ParseName((Split-Path -Leaf $file));return $item.ExtendedProperty('System.AppUserModel.ID')}return ''}
 function ToastIdentity($file){if(Test-Path -LiteralPath $file){$value=$explorer.NameSpace((Split-Path -Parent $file)).ParseName((Split-Path -Leaf $file)).ExtendedProperty('System.AppUserModel.ToastActivatorCLSID');if($null -ne $value){return $value.ToString().Trim('{}')}}return ''}
@@ -34,6 +33,11 @@ public static class MushroomShortcutIdentity {
   void SetIconLocation([MarshalAs(UnmanagedType.LPWStr)] string path,int index);
   void SetRelativePath([MarshalAs(UnmanagedType.LPWStr)] string path,uint reserved);
   void Resolve(IntPtr window,uint flags);void SetPath([MarshalAs(UnmanagedType.LPWStr)] string path);
+ }
+ public static bool Matches(string file,string exe) {
+  var link=(Link)new ShellLink();
+  try{((System.Runtime.InteropServices.ComTypes.IPersistFile)link).Load(file,0);var path=new StringBuilder(32768);var args=new StringBuilder(1024);link.GetPath(path,path.Capacity,IntPtr.Zero,4);link.GetArguments(args,args.Capacity);return String.Equals(path.ToString(),exe,StringComparison.OrdinalIgnoreCase)&&args.ToString()=="--open-inbox";}
+  finally{Marshal.FinalReleaseComObject(link);}
  }
  public static void Create(string file,string exe) {
   var link=(Link)new ShellLink();
@@ -81,9 +85,10 @@ if(-not $oldOwned -and -not $newOwned){
 }
 if($oldOwned -or $newOwned){
  $source=if($newOwned){$newPath}else{$oldPath}
- $link=$shell.CreateShortcut($source)
- if($link.TargetPath -ne $exe -or $link.Arguments -ne '--open-inbox' -or $oldOwned -or (ToastIdentity $source) -ne '9C17AEEE-CF2A-4F74-B293-71F2B46C6AE8'){
-  $repairReason=('target='+($link.TargetPath -ne $exe)+';arguments='+($link.Arguments -ne '--open-inbox')+';legacy='+$oldOwned+';activator='+((ToastIdentity $source) -ne '9C17AEEE-CF2A-4F74-B293-71F2B46C6AE8'))
+ EnsureShortcutType
+ $shortcutMatches=[MushroomShortcutIdentity]::Matches($source,$exe)
+ if(-not $shortcutMatches -or $oldOwned -or (ToastIdentity $source) -ne '9C17AEEE-CF2A-4F74-B293-71F2B46C6AE8'){
+  $repairReason=('shortcut='+(-not $shortcutMatches)+';legacy='+$oldOwned+';activator='+((ToastIdentity $source) -ne '9C17AEEE-CF2A-4F74-B293-71F2B46C6AE8'))
   $backup=Join-Path $profileDir ('backups\notification-entry-'+[DateTimeOffset]::Now.ToUnixTimeMilliseconds())
   New-Item -ItemType Directory -Path $backup -Force|Out-Null
   Copy-Item -LiteralPath $source -Destination (Join-Path $backup 'previous.lnk.backup')
