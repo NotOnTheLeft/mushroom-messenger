@@ -1,6 +1,6 @@
 (function(root,factory){const api=factory();if(typeof module==='object'&&module.exports)module.exports=api;else Object.assign(root,api);})(typeof window==='object'?window:globalThis,function(){
  'use strict';
- const durations={"waiting": 3115, "error": 3115, "done": 3435, "drink": 2304, "umbrella": 3605, "rainbow": 4736, "slide": 3115, "thanks": 3264};
+ const durations={"waiting": 3115, "error": 3115, "done": 3435, "drink": 2773, "umbrella": 3605, "rainbow": 4736, "slide": 3115, "thanks": 3264};
  const sources=new Map(),allowed=new Set([...Object.keys(durations).map(k=>'voice-'+k+'.wav'),...['mail','waiting','error','sip','rainbow','slide','water'].map(k=>'nature-'+k+'.wav')]);
  function localAudioUrl(file){if(!allowed.has(file))return Promise.reject(Error('Unsupported local audio'));if(typeof window!=='object')return Promise.resolve(file);if(!sources.has(file)){const pending=fetch(file).then(r=>{if(!r.ok)throw Error('Local audio unavailable');return r.arrayBuffer();}).then(bytes=>URL.createObjectURL(new Blob([bytes],{type:'audio/wav'}))).catch(error=>{sources.delete(file);throw error;});sources.set(file,pending);}return sources.get(file);}
  function voiceClipUrl(kind){if(kind==='delivered')kind='done';return localAudioUrl('voice-'+kind+'.wav');}

@@ -1,7 +1,7 @@
 'use strict';
 const http=require('node:http'),https=require('node:https'),os=require('node:os'),path=require('node:path'),fs=require('node:fs'),crypto=require('node:crypto');
 const {ensureGardenTls}=require('./garden-tls');
-function addresses(){return[...new Set(Object.values(os.networkInterfaces()).flat().filter(n=>n&&n.family==='IPv4'&&!n.internal).map(n=>n.address))];}
+function addresses(interfaces=os.networkInterfaces(),preferred=''){const entries=[];for(const [name,rows]of Object.entries(interfaces))for(const n of rows||[]){if(!n||n.internal||!['IPv4',4].includes(n.family)||!/^\d+\.\d+\.\d+\.\d+$/.test(n.address)||n.address.startsWith('127.')||n.address==='0.0.0.0')continue;const lower=name.toLowerCase(),virtual=/vethernet|wsl|hyper-v|vmware|virtualbox|vbox|docker|bridge|utun|wireguard|tailscale|zerotier|vpn/.test(lower),physical=/wlan|wi-fi|wifi|ethernet|^(en|eth|wl)/.test(lower);entries.push({ip:n.address,score:(virtual?1000:0)+(n.address.startsWith('169.254.')?500:0)+(n.address===preferred?0:100)+(physical?0:10)});}entries.sort((a,b)=>a.score-b.score||a.ip.split('.').reduce((n,v)=>n*256+Number(v),0)-b.ip.split('.').reduce((n,v)=>n*256+Number(v),0));return[...new Set(entries.map(e=>e.ip))];}
 function local(ip){ip=String(ip||'').replace(/^::ffff:/,'');return ip==='127.0.0.1'||/^10\./.test(ip)||/^192\.168\./.test(ip)||/^172\.(1[6-9]|2\d|3[01])\./.test(ip);}
 class GardenServer{
  constructor(userDir,onCommand,{httpPort=18778,httpsPort=18779,external=false}={}){this.external=external;this.userDir=userDir;this.onCommand=onCommand;this.httpPort=httpPort;this.httpsPort=httpsPort;this.scene={available:true,phase:'off',total:0};this.attempts=new Map();this.running=false;}

@@ -1,0 +1,3 @@
+const test=require('node:test'),assert=require('node:assert/strict'),{addresses}=require('../src/garden-server');
+const n=address=>({family:'IPv4',address,internal:false});
+test('phone links prefer the active LAN rather than WSL and keep alternatives without duplicates',()=>{const interfaces={'vEthernet (WSL)': [n('192.168.128.1')],WLAN:[n('192.168.50.12')],Ethernet:[n('192.168.50.12')],Other:[n('10.20.0.8')],Loop:[{...n('127.0.0.1'),internal:true}]};assert.equal(addresses(interfaces,'192.168.50.12')[0],'192.168.50.12');assert.equal(addresses(interfaces)[0],'192.168.50.12');assert.equal(addresses(interfaces,'192.168.128.1')[0],'192.168.50.12');assert.equal(addresses(interfaces).length,3);assert.ok(addresses(interfaces).includes('192.168.128.1'));});
