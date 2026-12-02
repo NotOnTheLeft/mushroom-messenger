@@ -1,6 +1,6 @@
 {
   "name": "mushroom-messenger-desktop",
-  "version": "2.1.3",
+  "version": "2.1.4",
   "private": true,
   "scripts": {
     "build": "python build/prepare-native.py",
