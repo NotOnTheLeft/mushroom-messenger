@@ -154,15 +154,24 @@ fn menu_checked(menu: &Menu<tauri::Wry>, id: &str) -> bool {
     fn find(items: Vec<MenuItemKind<tauri::Wry>>, id: &str) -> Option<bool> {
         for item in items {
             if let Some(check) = item.as_check_menuitem() {
-                if check.id().as_ref() == id { return check.is_checked().ok(); }
+                if check.id().as_ref() == id {
+                    return check.is_checked().ok();
+                }
             }
             if let MenuItemKind::Submenu(submenu) = item {
-                if let Ok(children) = submenu.items() { if let Some(value) = find(children,id) { return Some(value); } }
+                if let Ok(children) = submenu.items() {
+                    if let Some(value) = find(children, id) {
+                        return Some(value);
+                    }
+                }
             }
         }
         None
     }
-    menu.items().ok().and_then(|items|find(items,id)).unwrap_or(false)
+    menu.items()
+        .ok()
+        .and_then(|items| find(items, id))
+        .unwrap_or(false)
 }
 fn native_effect(app: tauri::AppHandle, message: Value) {
     let handle = app.clone();
@@ -270,9 +279,25 @@ fn native_effect(app: tauri::AppHandle, message: Value) {
                 }
             }
             "notification" => {
-                #[cfg(windows)] {
-                    let title=string(args,"title").to_owned();let body=string(args,"body").to_owned();let id=string(args,"id").to_owned();let profile=legacy_profile();
-                    std::thread::spawn(move||{if let Err(error)=windows_notifications::show(&title,&body,&id,&profile){if let Ok(mut log)=std::fs::OpenOptions::new().create(true).append(true).open(profile.join("windows-notifications.log")){let _=writeln!(log,"Notification error: {}",error.code().0);}}});
+                #[cfg(windows)]
+                {
+                    let title = string(args, "title").to_owned();
+                    let body = string(args, "body").to_owned();
+                    let id = string(args, "id").to_owned();
+                    let profile = legacy_profile();
+                    std::thread::spawn(move || {
+                        if let Err(error) =
+                            windows_notifications::show(&title, &body, &id, &profile)
+                        {
+                            if let Ok(mut log) = std::fs::OpenOptions::new()
+                                .create(true)
+                                .append(true)
+                                .open(profile.join("windows-notifications.log"))
+                            {
+                                let _ = writeln!(log, "Notification error: {}", error.code().0);
+                            }
+                        }
+                    });
                 }
                 #[cfg(not(windows))]
                 let _ = handle
@@ -422,18 +447,42 @@ fn legacy_profile() -> PathBuf {
 fn repair_notification_entry(profile: &std::path::Path) {
     use base64::Engine;
     use std::os::windows::process::CommandExt;
-    let _=std::fs::write(profile.join("windows-notification-entry.json"),"{\"registered\":false,\"protocolRegistered\":false}");
+    let _ = std::fs::write(
+        profile.join("windows-notification-entry.json"),
+        "{\"registered\":false,\"protocolRegistered\":false}",
+    );
     let script = include_str!("../notification-entry.ps1");
     let bytes: Vec<u8> = script.encode_utf16().flat_map(u16::to_le_bytes).collect();
-    let Ok(exe) = std::env::current_exe() else { return; };
-    let Ok(mut child) = std::process::Command::new(PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_else(||r"C:\Windows".into())).join("System32/WindowsPowerShell/v1.0/powershell.exe"))
-        .args(["-NoProfile", "-NonInteractive", "-EncodedCommand", &base64::engine::general_purpose::STANDARD.encode(bytes)])
-        .env("MUSHROOM_CURRENT_EXE", dunce::simplified(&exe))
-        .env("MUSHROOM_PROFILE", dunce::simplified(profile))
-        .stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null())
-        .creation_flags(0x08000000).spawn() else { return; };
-    for _ in 0..100 { if child.try_wait().ok().flatten().is_some() { return; } std::thread::sleep(std::time::Duration::from_millis(50)); }
-    let _ = child.kill(); let _ = child.wait();
+    let Ok(exe) = std::env::current_exe() else {
+        return;
+    };
+    let Ok(mut child) = std::process::Command::new(
+        PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into()))
+            .join("System32/WindowsPowerShell/v1.0/powershell.exe"),
+    )
+    .args([
+        "-NoProfile",
+        "-NonInteractive",
+        "-EncodedCommand",
+        &base64::engine::general_purpose::STANDARD.encode(bytes),
+    ])
+    .env("MUSHROOM_CURRENT_EXE", dunce::simplified(&exe))
+    .env("MUSHROOM_PROFILE", dunce::simplified(profile))
+    .stdin(std::process::Stdio::null())
+    .stdout(std::process::Stdio::null())
+    .stderr(std::process::Stdio::null())
+    .creation_flags(0x08000000)
+    .spawn() else {
+        return;
+    };
+    for _ in 0..100 {
+        if child.try_wait().ok().flatten().is_some() {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    let _ = child.kill();
+    let _ = child.wait();
 }
 fn spawn_backend(
     app: &tauri::AppHandle,
@@ -624,13 +673,25 @@ fn main() {
         return;
     }
     if args.iter().any(|a| a == "--notification-test") {
-        #[cfg(windows)] {
-            if let Err(error)=windows_notifications::show("蘑菇信使 · 通知测试","点击这条测试通知，应打开当前版本的收件箱。此测试不会创建来信或调用模型。","notification-test",&legacy_profile()) {
-                let _=writeln!(std::io::stderr(),"Notification test failed: {}",error.code().0);std::process::exit(1);
+        #[cfg(windows)]
+        {
+            if let Err(error) = windows_notifications::show(
+                "蘑菇信使 · 通知测试",
+                "点击这条测试通知，应打开当前版本的收件箱。此测试不会创建来信或调用模型。",
+                "notification-test",
+                &legacy_profile(),
+            ) {
+                let _ = writeln!(
+                    std::io::stderr(),
+                    "Notification test failed: {}",
+                    error.code().0
+                );
+                std::process::exit(1);
             }
-            let _=writeln!(std::io::stdout(),"{{\"notificationTest\":true}}");
+            let _ = writeln!(std::io::stdout(), "{{\"notificationTest\":true}}");
         }
-        #[cfg(not(windows))] std::process::exit(1);
+        #[cfg(not(windows))]
+        std::process::exit(1);
         return;
     }
     let smoke = args.iter().any(|a| a == "--smoke");

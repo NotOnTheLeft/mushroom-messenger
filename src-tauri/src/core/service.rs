@@ -170,7 +170,8 @@ impl Service {
         let p = &self.post.data["preferences"];
         let unread = n(&self.post.snapshot(), "unread");
         let snapshot = self.post.snapshot();
-        let available = s(&snapshot,"pose")=="idle" && s(&self.companion.data["focus"],"phase")!="running";
+        let available = s(&snapshot, "pose") == "idle"
+            && s(&self.companion.data["focus"], "phase") != "running";
         let mut entries = json!([
             {"label":format!("蘑菇信使 · {}",if unread>0{format!("{unread} 封未读")}else if available{"闲下来啦".into()}else{"正在忙碌".into()}),"enabled":false},
             {"type":"separator"},
@@ -187,7 +188,10 @@ impl Service {
         ]);
         fn assign(items: &mut Value, prefix: &str) {
             for (i, item) in items.as_array_mut().unwrap().iter_mut().enumerate() {
-                let id = item["id"].as_str().map(str::to_owned).unwrap_or_else(|| format!("{prefix}.{i}"));
+                let id = item["id"]
+                    .as_str()
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| format!("{prefix}.{i}"));
                 item["id"] = json!(id);
                 if item.get("submenu").is_some() {
                     assign(&mut item["submenu"], &id);
@@ -294,11 +298,13 @@ impl Service {
         effect("ignore", json!({"value":true}), "pet");
     }
     fn navigate_inbox(&mut self, view: &str) {
-        self.navigation=json!({"id":id(),"view":view});
+        self.navigation = json!({"id":id(),"view":view});
         self.show_inbox_window();
         self.broadcast();
     }
-    fn show_inbox(&mut self) { self.navigate_inbox("letters"); }
+    fn show_inbox(&mut self) {
+        self.navigate_inbox("letters");
+    }
     fn show_inbox_window(&mut self) {
         let existed = self.inbox;
         self.inbox = true;
@@ -912,14 +918,27 @@ impl Service {
                 let id = s(&m, "id");
                 match id {
                     "menu.0" => self.show_inbox(),
-                    "menu.notification-test" => effect("notification",json!({"id":format!("notification-{}",now()%2147483647),"title":"蘑菇信使 · 通知测试","body":"点击这条测试通知，应打开当前版本的收件箱。此测试不会创建来信或调用模型。","silent":true}),"pet"),
+                    "menu.notification-test" => effect(
+                        "notification",
+                        json!({"id":format!("notification-{}",now()%2147483647),"title":"蘑菇信使 · 通知测试","body":"点击这条测试通知，应打开当前版本的收件箱。此测试不会创建来信或调用模型。","silent":true}),
+                        "pet",
+                    ),
                     "menu.mute" => {
-                        if b(&self.post.data["preferences"],"sound") || b(&self.post.data["preferences"],"voice") {
-                            self.audio_restore=Some(json!({"sound":self.post.data["preferences"]["sound"],"voice":self.post.data["preferences"]["voice"]}));
-                            let _=self.post.prefs(&json!({"sound":false,"voice":false}),now());
+                        if b(&self.post.data["preferences"], "sound")
+                            || b(&self.post.data["preferences"], "voice")
+                        {
+                            self.audio_restore = Some(
+                                json!({"sound":self.post.data["preferences"]["sound"],"voice":self.post.data["preferences"]["voice"]}),
+                            );
+                            let _ = self
+                                .post
+                                .prefs(&json!({"sound":false,"voice":false}), now());
                         } else {
-                            let restore=self.audio_restore.take().unwrap_or_else(||json!({"sound":true,"voice":false}));
-                            let _=self.post.prefs(&restore,now());
+                            let restore = self
+                                .audio_restore
+                                .take()
+                                .unwrap_or_else(|| json!({"sound":true,"voice":false}));
+                            let _ = self.post.prefs(&restore, now());
                         }
                         self.broadcast();
                     }
@@ -945,7 +964,7 @@ impl Service {
                             _ => "idleMotion",
                         };
                         let mut p = json!({});
-                        p[key] = json!(!b(&self.post.data["preferences"],key));
+                        p[key] = json!(!b(&self.post.data["preferences"], key));
                         let _ = self.post.prefs(&p, now());
                         self.broadcast();
                     }
