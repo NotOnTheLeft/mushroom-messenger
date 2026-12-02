@@ -385,6 +385,12 @@ fn native_smoke_result(
     if !state.smoke {
         return Err("测试模式未开启".into());
     }
+    if let Some(stage) = report["checkpoint"].as_str() {
+        let progress = json!({"window":window.label(),"stage":stage});
+        std::fs::write(state.smoke_output.with_extension("progress.json"),serde_json::to_vec(&progress).unwrap()).map_err(|e|e.to_string())?;
+        eprintln!("Mushroom smoke checkpoint: {stage}");
+        return Ok(());
+    }
     if report["ok"] != true {
         report["backendError"] =
             json!(std::fs::read_to_string(&state.backend.log).unwrap_or_default());
