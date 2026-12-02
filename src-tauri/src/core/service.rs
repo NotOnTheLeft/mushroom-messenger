@@ -347,7 +347,11 @@ impl Service {
         }
         self.drag = None;
         effect("ignore", json!({"value":false}), "pet");
-        event("garden-control", json!({"type":"start","mode":if mode=="coffee" {"coffee"} else {"water"}}), "pet");
+        event(
+            "garden-control",
+            json!({"type":"start","mode":if mode=="coffee" {"coffee"} else {"water"}}),
+            "pet",
+        );
         json!({"ok":true,"message":if mode=="coffee" {"咖啡壶已拿起，点击桌宠开始或暂停倒咖啡。"} else {"水壶已拿起，移到蘑菇帽上方，按住鼠标洒水。"}})
     }
     fn empty_usage(&self) -> Value {
@@ -531,7 +535,7 @@ impl Service {
                 self.drag = None;
                 Value::Null
             }
-            "garden-start" => self.garden_start(s(&a,"mode")),
+            "garden-start" => self.garden_start(s(&a, "mode")),
             "garden-stop" => {
                 event("garden-control", json!({"type":"stop"}), "pet");
                 Value::Null
@@ -973,7 +977,9 @@ impl Service {
                     "menu.1" => {
                         self.garden_start("water");
                     }
-                    "menu.coffee" => { self.garden_start("coffee"); },
+                    "menu.coffee" => {
+                        self.garden_start("coffee");
+                    }
                     "menu.2" => event("garden-control", json!({"type":"stop"}), "pet"),
                     "menu.3" => {
                         self.post.mark(None, None);
