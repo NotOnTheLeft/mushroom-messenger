@@ -387,7 +387,11 @@ fn native_smoke_result(
     }
     if let Some(stage) = report["checkpoint"].as_str() {
         let progress = json!({"window":window.label(),"stage":stage});
-        std::fs::write(state.smoke_output.with_extension("progress.json"),serde_json::to_vec(&progress).unwrap()).map_err(|e|e.to_string())?;
+        std::fs::write(
+            state.smoke_output.with_extension("progress.json"),
+            serde_json::to_vec(&progress).unwrap(),
+        )
+        .map_err(|e| e.to_string())?;
         eprintln!("Mushroom smoke checkpoint: {stage}");
         return Ok(());
     }
