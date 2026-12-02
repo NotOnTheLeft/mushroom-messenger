@@ -18,6 +18,7 @@ fn send(v: Value) {
     let _ = out.flush();
 }
 fn effect(op: &str, args: Value, window: &str) {
+    if cfg!(windows) && op == "notification" { return; }
     send(json!({"type":"effect","op":op,"args":args,"window":window}));
 }
 fn event(name: &str, value: Value, window: &str) {
@@ -73,7 +74,8 @@ pub struct Service {
 impl Service {
     fn new(profile: PathBuf, tx: mpsc::Sender<Value>) -> Result<Self, String> {
         let at = now();
-        let post = Postbox::new(Some(profile.join("postbox.json")), at);
+        let mut post = Postbox::new(Some(profile.join("postbox.json")), at);
+        if cfg!(windows) && b(&post.data["preferences"], "notifications") { post.prefs(&json!({"notifications":false}), at)?; }
         let companion = Companion::new(Some(profile.join("companion.json")), at);
         let port = std::env::var("MUSHROOM_PORT")
             .ok()
@@ -163,7 +165,7 @@ impl Service {
     fn snapshot(&self) -> Value {
         merge(
             self.post.snapshot(),
-            &json!({"navigation":self.navigation,"companion":self.companion.snapshot(now()),"privacy":{"dataDirectory":self.profile,"phoneEnabled":self.garden.snapshot()["enabled"],"phoneConnected":self.garden.connected()},"codexHooks":hooks::status(&self.codex_file(),true),"hooks":hooks::status(&self.claude,false),"platform":platform(),"version":env!("CARGO_PKG_VERSION")}),
+            &json!({"systemNotificationsAvailable":!cfg!(windows),"navigation":self.navigation,"companion":self.companion.snapshot(now()),"privacy":{"dataDirectory":self.profile,"phoneEnabled":self.garden.snapshot()["enabled"],"phoneConnected":self.garden.connected()},"codexHooks":hooks::status(&self.codex_file(),true),"hooks":hooks::status(&self.claude,false),"platform":platform(),"version":env!("CARGO_PKG_VERSION")}),
         )
     }
     fn menu(&self) -> Value {
@@ -186,6 +188,11 @@ impl Service {
             {"id":"connection-menu","label":"连接与用量","submenu":[{"id":"menu.settings","label":"Claude / Codex 连接设置"},{"id":"menu.tokens","label":"Codex 用量统计"},{"id":"menu.companion","label":"专注与成长"}]},
             {"type":"separator"},{"id":"menu.13","label":"退出蘑菇信使"}
         ]);
+        if cfg!(windows) {
+            for entry in entries.as_array_mut().unwrap() {
+                if entry["id"] == "sound-menu" { entry["submenu"].as_array_mut().unwrap().retain(|item|item["id"]!="menu.7"&&item["id"]!="menu.notification-test"); }
+            }
+        }
         fn assign(items: &mut Value, prefix: &str) {
             for (i, item) in items.as_array_mut().unwrap().iter_mut().enumerate() {
                 let id = item["id"]
@@ -609,7 +616,9 @@ impl Service {
                 if let Some(scale) = a["scale"].as_f64() {
                     self.resize(scale);
                 }
-                self.post.prefs(&a, now())?;
+                let mut prefs=a.clone();
+                if cfg!(windows) { prefs["notifications"]=json!(false); }
+                self.post.prefs(&prefs, now())?;
                 self.broadcast();
                 self.snapshot()
             }
@@ -778,7 +787,8 @@ impl Service {
                             p.remove("retentionDays");
                         }
                     }
-                    let prefs = original["args"][0].clone();
+                    let mut prefs = original["args"][0].clone();
+                    if cfg!(windows) && prefs.is_object() { prefs["notifications"]=json!(false); }
                     if let Some(scale) = prefs["scale"].as_f64() {
                         self.resize(scale);
                     }
@@ -956,6 +966,7 @@ impl Service {
                         self.post.mark(None, None);
                         self.broadcast();
                     }
+                    "menu.7" if cfg!(windows) => {},
                     "menu.5" | "menu.6" | "menu.7" | "menu.8" => {
                         let key = match id {
                             "menu.5" => "sound",

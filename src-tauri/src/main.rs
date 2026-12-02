@@ -1,8 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod core;
 mod hook_bridge;
-#[cfg(windows)]
-mod windows_notifications;
 use serde_json::{json, Value};
 use std::{
     collections::HashMap,
@@ -279,26 +277,6 @@ fn native_effect(app: tauri::AppHandle, message: Value) {
                 }
             }
             "notification" => {
-                #[cfg(windows)]
-                {
-                    let title = string(args, "title").to_owned();
-                    let body = string(args, "body").to_owned();
-                    let id = string(args, "id").to_owned();
-                    let profile = legacy_profile();
-                    std::thread::spawn(move || {
-                        if let Err(error) =
-                            windows_notifications::show(&title, &body, &id, &profile)
-                        {
-                            if let Ok(mut log) = std::fs::OpenOptions::new()
-                                .create(true)
-                                .append(true)
-                                .open(profile.join("windows-notifications.log"))
-                            {
-                                let _ = writeln!(log, "Notification error: {}", error.code().0);
-                            }
-                        }
-                    });
-                }
                 #[cfg(not(windows))]
                 let _ = handle
                     .notification()
@@ -673,25 +651,7 @@ fn main() {
         return;
     }
     if args.iter().any(|a| a == "--notification-test") {
-        #[cfg(windows)]
-        {
-            if let Err(error) = windows_notifications::show(
-                "蘑菇信使 · 通知测试",
-                "点击这条测试通知，应打开当前版本的收件箱。此测试不会创建来信或调用模型。",
-                "notification-test",
-                &legacy_profile(),
-            ) {
-                let _ = writeln!(
-                    std::io::stderr(),
-                    "Notification test failed: {}",
-                    error.code().0
-                );
-                std::process::exit(1);
-            }
-            let _ = writeln!(std::io::stdout(), "{{\"notificationTest\":true}}");
-        }
-        #[cfg(not(windows))]
-        std::process::exit(1);
+        let _ = writeln!(std::io::stdout(), "{{\"notificationTest\":false,\"disabled\":true}}");
         return;
     }
     let smoke = args.iter().any(|a| a == "--smoke");
