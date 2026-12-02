@@ -7,10 +7,16 @@ pub mod usage;
 use models::*;
 use serde_json::{json, Value};
 pub fn fixture(input: Value) -> Value {
-    if s(&input,"model")=="garden-addresses" {
-        if let Some(entries)=input["entries"].as_array() {
-            let values:Vec<_>=entries.iter().map(|v|(s(v,"name").to_string(),s(v,"ip").to_string())).collect();
-            return json!(garden::ordered_addresses(&values,input["preferred"].as_str()));
+    if s(&input, "model") == "garden-addresses" {
+        if let Some(entries) = input["entries"].as_array() {
+            let values: Vec<_> = entries
+                .iter()
+                .map(|v| (s(v, "name").to_string(), s(v, "ip").to_string()))
+                .collect();
+            return json!(garden::ordered_addresses(
+                &values,
+                input["preferred"].as_str()
+            ));
         }
         return json!(garden::addresses());
     }

@@ -26,28 +26,78 @@ pub fn token() -> String {
     v.iter().map(|b| format!("{b:02x}")).collect()
 }
 pub fn ordered_addresses(entries: &[(String, String)], preferred: Option<&str>) -> Vec<String> {
-    let mut scored: Vec<_> = entries.iter().filter_map(|(name, value)| {
-        let ip = value.parse::<std::net::Ipv4Addr>().ok()?;
-        if ip.is_loopback() || ip.is_unspecified() || ip.is_multicast() || ip.is_broadcast() { return None; }
-        let name = name.to_lowercase();
-        let virtual_link = ["vethernet", "wsl", "hyper-v", "vmware", "virtualbox", "vbox", "docker", "bridge", "utun", "wireguard", "tailscale", "zerotier", "vpn"].iter().any(|v| name.contains(*v));
-        let physical = ["wlan", "wi-fi", "wifi", "ethernet"].iter().any(|v|name.contains(*v)) || name.starts_with("en") || name.starts_with("eth") || name.starts_with("wl");
-        let score: u16 = (if virtual_link {1000} else {0}) + (if ip.is_link_local() {500} else {0}) + (if preferred == Some(value.as_str()) {0} else {100}) + (if physical {0} else {10});
-        Some((score, ip))
-    }).collect();
+    let mut scored: Vec<_> = entries
+        .iter()
+        .filter_map(|(name, value)| {
+            let ip = value.parse::<std::net::Ipv4Addr>().ok()?;
+            if ip.is_loopback() || ip.is_unspecified() || ip.is_multicast() || ip.is_broadcast() {
+                return None;
+            }
+            let name = name.to_lowercase();
+            let virtual_link = [
+                "vethernet",
+                "wsl",
+                "hyper-v",
+                "vmware",
+                "virtualbox",
+                "vbox",
+                "docker",
+                "bridge",
+                "utun",
+                "wireguard",
+                "tailscale",
+                "zerotier",
+                "vpn",
+            ]
+            .iter()
+            .any(|v| name.contains(*v));
+            let physical = ["wlan", "wi-fi", "wifi", "ethernet"]
+                .iter()
+                .any(|v| name.contains(*v))
+                || name.starts_with("en")
+                || name.starts_with("eth")
+                || name.starts_with("wl");
+            let score: u16 = (if virtual_link { 1000 } else { 0 })
+                + (if ip.is_link_local() { 500 } else { 0 })
+                + (if preferred == Some(value.as_str()) {
+                    0
+                } else {
+                    100
+                })
+                + (if physical { 0 } else { 10 });
+            Some((score, ip))
+        })
+        .collect();
     scored.sort();
     let mut seen = std::collections::HashSet::new();
-    scored.into_iter().filter_map(|(_, ip)| if seen.insert(ip) {Some(ip.to_string())} else {None}).collect()
+    scored
+        .into_iter()
+        .filter_map(|(_, ip)| {
+            if seen.insert(ip) {
+                Some(ip.to_string())
+            } else {
+                None
+            }
+        })
+        .collect()
 }
 pub fn addresses() -> Vec<String> {
     // UDP connect selects the active IPv4 route locally; no datagram is sent.
-    let preferred = std::net::UdpSocket::bind("0.0.0.0:0").and_then(|socket| {
-        socket.connect("1.1.1.1:9")?;
-        socket.local_addr()
-    }).ok().map(|address|address.ip().to_string());
-    let entries: Vec<_> = if_addrs::get_if_addrs().unwrap_or_default().into_iter().filter_map(|a| match a.ip() {
-        std::net::IpAddr::V4(ip) => Some((a.name,ip.to_string())), _ => None
-    }).collect();
+    let preferred = std::net::UdpSocket::bind("0.0.0.0:0")
+        .and_then(|socket| {
+            socket.connect("1.1.1.1:9")?;
+            socket.local_addr()
+        })
+        .ok()
+        .map(|address| address.ip().to_string());
+    let entries: Vec<_> = if_addrs::get_if_addrs()
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|a| match a.ip() {
+            std::net::IpAddr::V4(ip) => Some((a.name, ip.to_string())),
+            _ => None,
+        })
+        .collect();
     ordered_addresses(&entries, preferred.as_deref())
 }
 pub struct Tls {
