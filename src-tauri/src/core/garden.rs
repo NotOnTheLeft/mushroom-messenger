@@ -277,14 +277,14 @@ impl Garden {
         json!({"enabled":true,"pin":state.pin,"expires":state.expires,"httpUrls":self.ips.iter().map(|ip|format!("http://{ip}:{}",self.ports.0)).collect::<Vec<_>>(),"httpsUrls":self.ips.iter().map(|ip|format!("https://{ip}:{}",self.ports.1)).collect::<Vec<_>>(),"connected":state.session.as_ref().map(|s|s.expires>now()).unwrap_or(false),"certificateName":self.name})
     }
     pub fn set_scene(&self, v: &Value) {
-        let phase = if ["off", "ready", "rain", "drink", "rainbow", "slide", "wave"]
+        let phase = if ["off", "ready", "rain", "drink", "rainbow", "slide", "wave", "coffee-pour", "fetch", "return", "coffee-drink", "coffee-thanks"]
             .contains(&s(v, "phase"))
         {
             s(v, "phase")
         } else {
             "off"
         };
-        self.shared.lock().unwrap().value = json!({"available":b(v,"available"),"rainbowReady":b(v,"rainbowReady"),"phase":phase,"total":v["total"].as_f64().filter(|v|v.is_finite()).unwrap_or(0.).clamp(0.,8.)});
+        self.shared.lock().unwrap().value = json!({"mode":if s(v,"mode")=="coffee" {"coffee"} else {"water"},"fill":v["fill"].as_f64().filter(|v|v.is_finite()).unwrap_or(0.).clamp(0.,1.),"receiveEffect":v["receiveEffect"].as_bool().unwrap_or(true),"available":b(v,"available"),"rainbowReady":b(v,"rainbowReady"),"phase":phase,"total":v["total"].as_f64().filter(|v|v.is_finite()).unwrap_or(0.).clamp(0.,8.)});
     }
     fn renew(&self) {
         let mut state = self.shared.lock().unwrap();
@@ -442,6 +442,7 @@ fn handle(
                 include_bytes!("../../../src/water-art.js") as &[u8],
                 "text/javascript; charset=utf-8",
             )),
+            "/coffee-art.js" => Some((include_bytes!("../../../src/coffee-art.js") as &[u8], "text/javascript; charset=utf-8")),
             "/watering-can.js" => Some((
                 include_bytes!("../../../src/watering-can.js") as &[u8],
                 "text/javascript; charset=utf-8",
@@ -537,7 +538,13 @@ fn handle(
     if url == "/state" {
         return end(req, 200, json!({"scene":state.value}));
     }
-    let control = match s(&value, "type") {
+    if value.get("mode").is_some() && !["water", "coffee"].contains(&s(&value,"mode")) { return end(req,400,json!({})); }
+    let mut control = match s(&value, "type") {
+        "mode" => {
+            if !["water", "coffee"].contains(&s(&value,"mode")) || value["receiveEffect"].as_bool().is_none() { return end(req,400,json!({})); }
+            state.last_flow=0;
+            json!({"type":"mode","mode":value["mode"],"receiveEffect":value["receiveEffect"]})
+        }
         "position" => {
             let Some(x) = value["x"]
                 .as_f64()
@@ -566,6 +573,7 @@ fn handle(
         "stop" | "slide" => json!({"type":value["type"]}),
         _ => return end(req, 400, json!({})),
     };
+    if value.get("mode").is_some() { control["mode"]=value["mode"].clone(); }
     let _ = tx.send(json!({"type":"garden-command","value":control}));
     end(req, 200, json!({"scene":state.value}));
 }

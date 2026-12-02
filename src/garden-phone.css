@@ -3,3 +3,5 @@
 #stage{transition:height .32s ease,background .3s ease}
 
 #waterCanvas{cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}.stage-label{pointer-events:none}
+
+select{width:100%;font:14px system-ui;padding:12px;border:1px solid #cdd8bf;border-radius:12px;background:#fffdf6;color:#526e44;margin-bottom:14px}#receiveOption{display:flex;gap:8px;align-items:center}#receiveEffect{width:auto}body.pouring #status,body.pouring .stage-label,body.pouring #stop{display:none}

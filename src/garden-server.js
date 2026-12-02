@@ -12,11 +12,11 @@ class GardenServer{
   this.running=true;this.renew();this.timer=setInterval(()=>{if(this.lastFlow&&Date.now()-this.lastFlow>1200){this.lastFlow=0;this.onCommand({type:'flow',rate:0});}},400);this.timer.unref();return this.snapshot();
  }
  renew(){this.pin=String(crypto.randomInt(100000,1000000));this.expires=Date.now()+10*60000;this.session=null;this.onCommand({type:'flow',rate:0});}
- setScene(value){if(!value||typeof value!=='object')return;this.scene={available:value.available===true,rainbowReady:value.rainbowReady===true,phase:['off','ready','rain','drink','rainbow','slide','wave'].includes(value.phase)?value.phase:'off',total:Math.max(0,Math.min(8,Number(value.total)||0))};}
+ setScene(value){if(!value||typeof value!=='object')return;this.scene={available:value.available===true,rainbowReady:value.rainbowReady===true,mode:value.mode==='coffee'?'coffee':'water',fill:Math.max(0,Math.min(1,Number(value.fill)||0)),receiveEffect:value.receiveEffect!==false,phase:['off','ready','rain','drink','rainbow','slide','wave','coffee-pour','fetch','return','coffee-drink','coffee-thanks'].includes(value.phase)?value.phase:'off',total:Math.max(0,Math.min(8,Number(value.total)||0))};}
  handle(req,res){const end=(code,body,type='application/json')=>{res.writeHead(code,{'Content-Type':type,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; frame-ancestors 'none'",'Permissions-Policy':'gyroscope=(self), accelerometer=(self)'});res.end(type==='application/json'?JSON.stringify(body):body);};
   if(!local(req.socket.remoteAddress))return end(403,{});if(this.external&&(!this.origin||req.headers.host!==new URL(this.origin).host||!['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress)))return end(403,{});let url;try{url=new URL(req.url,'http://local');}catch{return end(400,{});}
   if(req.method==='GET'){
-   const assets={'/':'garden-phone.html','/phone.js':'garden-phone.js','/phone.css':'garden-phone.css','/garden-motion.js':'garden-motion.js','/water-art.js':'water-art.js','/watering-can.js':'watering-can.js'};
+   const assets={'/':'garden-phone.html','/phone.js':'garden-phone.js','/phone.css':'garden-phone.css','/garden-motion.js':'garden-motion.js','/water-art.js':'water-art.js','/watering-can.js':'watering-can.js','/coffee-art.js':'coffee-art.js'};
    if(assets[url.pathname]){const file=assets[url.pathname],type=file.endsWith('.html')?'text/html; charset=utf-8':file.endsWith('.css')?'text/css; charset=utf-8':'text/javascript; charset=utf-8';return end(200,fs.readFileSync(path.join(__dirname,file)),type);}
    if(!this.external&&url.pathname==='/certificate.cer'){res.setHeader('Content-Disposition','attachment; filename="MushroomMessenger-Local.cer"');return end(200,this.caDer,'application/x-x509-ca-cert');}
   }
@@ -32,8 +32,9 @@ class GardenServer{
    }
    const token=String(req.headers.authorization||'').replace(/^Bearer /,'');if(!this.session||Date.now()>this.session.expires||!/^[0-9a-f]{64}$/.test(token)||!crypto.timingSafeEqual(Buffer.from(token),Buffer.from(this.session.token)))return end(403,{error:'连接已失效，请重新配对。'});
    if(url.pathname==='/state')return end(200,{scene:this.scene});
-   if(value.type==='flow'){const rate=Number(value.rate);if(!Number.isFinite(rate)||rate<0||rate>1)return end(400,{});this.lastFlow=rate>0?Date.now():0;this.onCommand({type:'flow',rate});}
-   else if(value.type==='position'){if(!['x','y'].every(k=>typeof value[k]==='number'&&Number.isFinite(value[k])&&value[k]>=0&&value[k]<=1))return end(400,{});this.onCommand({type:'position',x:value.x,y:value.y});}
+   const mode=value.mode===undefined?{}:{mode:value.mode};if(value.mode!==undefined&&!['water','coffee'].includes(value.mode))return end(400,{});if(value.type==='mode'){if(!['water','coffee'].includes(value.mode)||typeof value.receiveEffect!=='boolean')return end(400,{});this.lastFlow=0;this.onCommand({type:'mode',mode:value.mode,receiveEffect:value.receiveEffect});}
+   else if(value.type==='flow'){const rate=Number(value.rate);if(!Number.isFinite(rate)||rate<0||rate>1)return end(400,{});this.lastFlow=rate>0?Date.now():0;this.onCommand({type:'flow',rate,...mode});}
+   else if(value.type==='position'){if(!['x','y'].every(k=>typeof value[k]==='number'&&Number.isFinite(value[k])&&value[k]>=0&&value[k]<=1))return end(400,{});this.onCommand({type:'position',x:value.x,y:value.y,...mode});}
    else if(value.type==='stop'||value.type==='slide')this.onCommand({type:value.type});else return end(400,{});
    end(200,{scene:this.scene});
   });

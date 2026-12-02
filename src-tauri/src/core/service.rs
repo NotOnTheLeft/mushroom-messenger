@@ -183,7 +183,7 @@ impl Service {
             {"type":"separator"},
             {"id":"menu.0","label":"打开收件箱"},
             {"id":"menu.3","label":"全部标为已读","enabled":unread>0},
-            {"id":"garden-menu","label":"互动花园","submenu":[{"id":"menu.1","label":"拿起水壶","enabled":available},{"id":"menu.2","label":"结束洒水"},{"id":"menu.garden","label":"手机互动与配对"}]},
+            {"id":"garden-menu","label":"互动花园","submenu":[{"id":"menu.1","label":"拿起水壶","enabled":available},{"id":"menu.coffee","label":"倒一杯咖啡","enabled":available},{"id":"menu.2","label":"结束互动"},{"id":"menu.garden","label":"手机互动与配对"}]},
             {"id":"menu.studio","label":"动作与声音预览"},
             {"id":"menu.mute","label":"临时静音","type":"checkbox","checked":!b(p,"sound")&&!b(p,"voice")},
             {"type":"separator"},
@@ -337,7 +337,7 @@ impl Service {
             );
         }
     }
-    fn garden_start(&mut self) -> Value {
+    fn garden_start(&mut self, mode: &str) -> Value {
         let snapshot = self.post.snapshot();
         if s(&self.companion.data["focus"], "phase") == "running" {
             return json!({"ok":false,"message":"正在专注中，请先暂停专注，再拿起水壶。"});
@@ -347,8 +347,8 @@ impl Service {
         }
         self.drag = None;
         effect("ignore", json!({"value":false}), "pet");
-        event("garden-control", json!({"type":"start"}), "pet");
-        json!({"ok":true,"message":"水壶已拿起，移到蘑菇帽上方，按住鼠标洒水。"})
+        event("garden-control", json!({"type":"start","mode":if mode=="coffee" {"coffee"} else {"water"}}), "pet");
+        json!({"ok":true,"message":if mode=="coffee" {"咖啡壶已拿起，点击桌宠开始或暂停倒咖啡。"} else {"水壶已拿起，移到蘑菇帽上方，按住鼠标洒水。"}})
     }
     fn empty_usage(&self) -> Value {
         merge(
@@ -531,7 +531,7 @@ impl Service {
                 self.drag = None;
                 Value::Null
             }
-            "garden-start" => self.garden_start(),
+            "garden-start" => self.garden_start(s(&a,"mode")),
             "garden-stop" => {
                 event("garden-control", json!({"type":"stop"}), "pet");
                 Value::Null
@@ -971,8 +971,9 @@ impl Service {
                     "menu.privacy" => self.navigate_inbox("privacy"),
                     "menu.companion" => self.navigate_inbox("companion"),
                     "menu.1" => {
-                        self.garden_start();
+                        self.garden_start("water");
                     }
+                    "menu.coffee" => { self.garden_start("coffee"); },
                     "menu.2" => event("garden-control", json!({"type":"stop"}), "pet"),
                     "menu.3" => {
                         self.post.mark(None, None);
