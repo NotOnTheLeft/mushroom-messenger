@@ -24,6 +24,7 @@ jobs:
     timeout-minutes: 35
     env:
       MUSHROOM_NATIVE_TARGET: ${{ matrix.target }}
+      RUST_BACKTRACE: full
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
