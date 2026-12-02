@@ -651,7 +651,10 @@ fn main() {
         return;
     }
     if args.iter().any(|a| a == "--notification-test") {
-        let _ = writeln!(std::io::stdout(), "{{\"notificationTest\":false,\"disabled\":true}}");
+        let _ = writeln!(
+            std::io::stdout(),
+            "{{\"notificationTest\":false,\"disabled\":true}}"
+        );
         return;
     }
     let smoke = args.iter().any(|a| a == "--smoke");
