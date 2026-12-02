@@ -1,0 +1,48 @@
+{
+  "generator": "MiMo V2.5 TTS",
+  "preset": "苏打",
+  "language": "zh-CN",
+  "offlinePlayback": true,
+  "lines": [
+    {
+      "kind": "waiting",
+      "text": "有件小事，需要你确认一下。",
+      "durationMs": 3115
+    },
+    {
+      "kind": "error",
+      "text": "好像遇到一点问题，来看看吧。",
+      "durationMs": 3115
+    },
+    {
+      "kind": "done",
+      "text": "新回复送到啦，有空记得看看。",
+      "durationMs": 3435
+    },
+    {
+      "kind": "drink",
+      "text": "嗯，好好喝呀！",
+      "durationMs": 2304
+    },
+    {
+      "kind": "umbrella",
+      "text": "小雨有点大，我先撑把伞。",
+      "durationMs": 3605
+    },
+    {
+      "kind": "rainbow",
+      "text": "快看，彩虹出来啦！",
+      "durationMs": 4736
+    },
+    {
+      "kind": "slide",
+      "text": "出发！把好心情送给你！",
+      "durationMs": 3115
+    },
+    {
+      "kind": "thanks",
+      "text": "谢谢你，今天也要开心呀！",
+      "durationMs": 3264
+    }
+  ]
+}
