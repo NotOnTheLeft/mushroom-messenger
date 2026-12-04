@@ -96,9 +96,13 @@ pub fn status(path: &Path, codex: bool) -> Value {
                         .collect()
                 })
                 .unwrap_or_default();
-            let installed = if codex { CODEX_EVENTS.as_slice() } else { CLAUDE_EVENTS.as_slice() }
-                .iter()
-                .all(|e| events.iter().any(|s| s == e));
+            let installed = if codex {
+                CODEX_EVENTS.as_slice()
+            } else {
+                CLAUDE_EVENTS.as_slice()
+            }
+            .iter()
+            .all(|e| events.iter().any(|s| s == e));
             let direct = data["hooks"]
                 .as_object()
                 .map(|o| {
@@ -181,7 +185,11 @@ pub fn update(
         if !data["hooks"].is_object() {
             data["hooks"] = json!({});
         }
-        for &event in if codex { CODEX_EVENTS.as_slice() } else { CLAUDE_EVENTS.as_slice() } {
+        for &event in if codex {
+            CODEX_EVENTS.as_slice()
+        } else {
+            CLAUDE_EVENTS.as_slice()
+        } {
             if data["hooks"].get(event).is_none() {
                 data["hooks"][event] = json!([]);
             }

@@ -8,7 +8,12 @@ pub mod waiting;
 use models::*;
 use serde_json::{json, Value};
 pub fn fixture(input: Value) -> Value {
-    if s(&input,"model")=="waiting-reconcile" {return json!(waiting::question_finished(s(&input,"transcript"),s(&input,"toolId")));}
+    if s(&input, "model") == "waiting-reconcile" {
+        return json!(waiting::question_finished(
+            s(&input, "transcript"),
+            s(&input, "toolId")
+        ));
+    }
 
     if s(&input, "model") == "garden-addresses" {
         if let Some(entries) = input["entries"].as_array() {

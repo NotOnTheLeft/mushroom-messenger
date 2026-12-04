@@ -340,7 +340,8 @@ impl Postbox {
                     return Ok(None);
                 }
                 if s(input, "tool_name") == "AskUserQuestion" {
-                    session["waitingTool"]=json!({"name":"AskUserQuestion","id":short(s(input,"tool_use_id"),160)});
+                    session["waitingTool"] =
+                        json!({"name":"AskUserQuestion","id":short(s(input,"tool_use_id"),160)});
                     session["status"] = json!("waiting");
                     kind = "waiting";
                     body = format!(
@@ -363,18 +364,37 @@ impl Postbox {
                 }
             }
             "PostToolUse" | "PostToolUseFailure" => {
-                if b(&session, "roundEnded") { return Ok(None); }
-                let interrupted=event=="PostToolUseFailure" && b(input,"is_interrupt");
-                let wait=&session["waitingTool"];
-                if !interrupted && s(&session,"status")=="waiting" && ((!s(wait,"id").is_empty() && !s(input,"tool_use_id").is_empty() && s(wait,"id")!=s(input,"tool_use_id")) || (!s(wait,"name").is_empty() && !s(input,"tool_name").is_empty() && s(wait,"name")!=s(input,"tool_name"))) { return Ok(None); }
+                if b(&session, "roundEnded") {
+                    return Ok(None);
+                }
+                let interrupted = event == "PostToolUseFailure" && b(input, "is_interrupt");
+                let wait = &session["waitingTool"];
+                if !interrupted
+                    && s(&session, "status") == "waiting"
+                    && ((!s(wait, "id").is_empty()
+                        && !s(input, "tool_use_id").is_empty()
+                        && s(wait, "id") != s(input, "tool_use_id"))
+                        || (!s(wait, "name").is_empty()
+                            && !s(input, "tool_name").is_empty()
+                            && s(wait, "name") != s(input, "tool_name")))
+                {
+                    return Ok(None);
+                }
                 session.as_object_mut().unwrap().remove("waitingTool");
                 if b(&prefs, "autoRead") {
                     for v in self.data["letters"].as_array_mut().unwrap() {
-                        if s(v,"sessionId")==sid && n(v,"round")==round && s(v,"kind")=="waiting" { v["read"]=json!(true); }
+                        if s(v, "sessionId") == sid
+                            && n(v, "round") == round
+                            && s(v, "kind") == "waiting"
+                        {
+                            v["read"] = json!(true);
+                        }
                     }
                 }
-                session["status"]=json!(if interrupted {"idle"} else {"working"});
-                if interrupted {session["roundEnded"]=json!(true);}
+                session["status"] = json!(if interrupted { "idle" } else { "working" });
+                if interrupted {
+                    session["roundEnded"] = json!(true);
+                }
             }
             "PermissionRequest" => {
                 if b(&session, "roundEnded") {

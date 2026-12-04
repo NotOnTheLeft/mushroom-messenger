@@ -1046,27 +1046,53 @@ impl Service {
         if !heartbeat {
             return;
         }
-        if now()-self.last_wait_reconcile>3000 {
-            self.last_wait_reconcile=now();
-            let sessions:Vec<_>=self.post.data["sessions"].as_object().unwrap().values().filter(|v|s(v,"status")=="waiting" && s(v,"source")=="claude" && s(&v["waitingTool"],"name")=="AskUserQuestion").cloned().collect();
-            let mut changed=false;
+        if now() - self.last_wait_reconcile > 3000 {
+            self.last_wait_reconcile = now();
+            let sessions: Vec<_> = self.post.data["sessions"]
+                .as_object()
+                .unwrap()
+                .values()
+                .filter(|v| {
+                    s(v, "status") == "waiting"
+                        && s(v, "source") == "claude"
+                        && s(&v["waitingTool"], "name") == "AskUserQuestion"
+                })
+                .cloned()
+                .collect();
+            let mut changed = false;
             if !sessions.is_empty() {
                 for i in 0..sessions.len().min(4) {
-                    let session=&sessions[(self.wait_cursor+i)%sessions.len()];
-                    if !waiting::resolved_question(self.claude.parent().unwrap_or(&self.profile),session) {continue;}
-                    let sid=s(session,"id");
-                    let current=&mut self.post.data["sessions"][sid];
-                    current["status"]=json!("idle");current["roundEnded"]=json!(true);current.as_object_mut().unwrap().remove("waitingTool");
-                    if b(&self.post.data["preferences"],"autoRead") {
+                    let session = &sessions[(self.wait_cursor + i) % sessions.len()];
+                    if !waiting::resolved_question(
+                        self.claude.parent().unwrap_or(&self.profile),
+                        session,
+                    ) {
+                        continue;
+                    }
+                    let sid = s(session, "id");
+                    let current = &mut self.post.data["sessions"][sid];
+                    current["status"] = json!("idle");
+                    current["roundEnded"] = json!(true);
+                    current.as_object_mut().unwrap().remove("waitingTool");
+                    if b(&self.post.data["preferences"], "autoRead") {
                         for note in self.post.data["letters"].as_array_mut().unwrap() {
-                            if s(note,"sessionId")==sid && n(note,"round")==n(session,"round") && s(note,"kind")=="waiting" {note["read"]=json!(true);}
+                            if s(note, "sessionId") == sid
+                                && n(note, "round") == n(session, "round")
+                                && s(note, "kind") == "waiting"
+                            {
+                                note["read"] = json!(true);
+                            }
                         }
                     }
-                    changed=true;
+                    changed = true;
                 }
-                self.wait_cursor=(self.wait_cursor+4)%sessions.len();
+                self.wait_cursor = (self.wait_cursor + 4) % sessions.len();
             }
-            if changed {self.post.version+=1;let _=self.post.save();self.broadcast();}
+            if changed {
+                self.post.version += 1;
+                let _ = self.post.save();
+                self.broadcast();
+            }
         }
         if let Some(kind) = self.companion.tick(now()) {
             let message = if kind == "complete" {
