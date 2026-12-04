@@ -20,7 +20,7 @@ Mac 要求 macOS 13 或以上。Mac 包使用固定自签证书，尚未经过 A
 
 Claude 的提问被回答、工具完成，或工具因用户中断而结束时，信使会退出等待确认。补充 PostToolUse / PostToolUseFailure 监听及 is_interrupt 的最小事件转发，工具普通失败仍保持工作状态，较晚到达的旧事件不会重启已中断的轮次。标为已读不会冒充回答了问题，也不通过超时擅自结束真实等待。
 
-升级后在连接设置重新安装 Claude Hooks 并重启 Claude Code，让已有会话加载新增监听。Hooks 不返回授权决定。参见 [Claude Hooks 文档](https://code.claude.com/docs/en/hooks#posttoolusefailure)。
+升级后在连接设置重新安装 Claude Hooks 并重启 Claude Code，让已有会话加载新增监听。取消提问未发出结束事件时，只读取该会话日志末尾的有限元数据，须匹配同一提问的返回记录和明确的轮次结束标记才恢复状态，不按超时猜测；不会上传或保存提问答案。Hooks 不返回授权决定。参见 [Claude Hooks 文档](https://code.claude.com/docs/en/hooks#posttoolusefailure)。
 
 ## 2.2.1 按住壶身倒与咖啡水流修正
 
