@@ -22,6 +22,7 @@ fn body(raw: Value, source: &str) -> Option<Vec<u8>> {
         "message",
         "title",
         "tool_name",
+        "tool_use_id",
         "is_interrupt",
         "last_assistant_message",
         "error",
