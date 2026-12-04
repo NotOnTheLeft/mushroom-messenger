@@ -359,6 +359,17 @@ impl Postbox {
                     session["status"] = json!("working");
                 }
             }
+            "PostToolUse" | "PostToolUseFailure" => {
+                if b(&session, "roundEnded") { return Ok(None); }
+                if b(&prefs, "autoRead") {
+                    for v in self.data["letters"].as_array_mut().unwrap() {
+                        if s(v,"sessionId")==sid && n(v,"round")==round && s(v,"kind")=="waiting" { v["read"]=json!(true); }
+                    }
+                }
+                let interrupted=event=="PostToolUseFailure" && b(input,"is_interrupt");
+                session["status"]=json!(if interrupted {"idle"} else {"working"});
+                if interrupted {session["roundEnded"]=json!(true);}
+            }
             "PermissionRequest" => {
                 if b(&session, "roundEnded") {
                     return Ok(None);

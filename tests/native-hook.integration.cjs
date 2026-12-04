@@ -21,6 +21,7 @@ test('compiled native hook forwards only allowed fields, stays bounded and alway
    const wrapped=await run(['-c',command],input,'/bin/sh');assert.equal(wrapped.code,0);assert.equal(wrapped.out.trim(),'{}');
   }
   assert.equal(received.length,2);assert.equal(received[1].data.message,'需要确认，蘑菇送信');
+  const cancelled=await run(['--hook','--source','claude','--connection',connection],JSON.stringify({hook_event_name:'PostToolUseFailure',session_id:'native-fixture',tool_name:'AskUserQuestion',is_interrupt:true,tool_input:{private:'not-forwarded'}}));assert.equal(cancelled.out,'');assert.equal(received.at(-1).data.is_interrupt,true);assert.equal(received.at(-1).data.tool_input,undefined);
   console.log(JSON.stringify({nativeHookMs:Math.round(a.ms),forwarded:received.length,toolApprovalReturned:false}));
  }finally{server.closeAllConnections();await new Promise(r=>server.close(r));fs.rmSync(dir,{recursive:true,force:true});}
 });

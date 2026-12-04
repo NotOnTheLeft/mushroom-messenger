@@ -4,10 +4,12 @@ use serde_json::{json, Value};
 use std::{fs, path::Path};
 pub const CLAUDE: &str = "mushroom-messenger-hook-v1";
 pub const CODEX: &str = "mushroom-messenger-codex-v1";
-pub const CLAUDE_EVENTS: [&str; 7] = [
+pub const CLAUDE_EVENTS: [&str; 9] = [
     "SessionStart",
     "UserPromptSubmit",
     "PreToolUse",
+    "PostToolUse",
+    "PostToolUseFailure",
     "Notification",
     "Stop",
     "StopFailure",
@@ -94,7 +96,7 @@ pub fn status(path: &Path, codex: bool) -> Value {
                         .collect()
                 })
                 .unwrap_or_default();
-            let installed = if codex { CODEX_EVENTS } else { CLAUDE_EVENTS }
+            let installed = if codex { CODEX_EVENTS.as_slice() } else { CLAUDE_EVENTS.as_slice() }
                 .iter()
                 .all(|e| events.iter().any(|s| s == e));
             let direct = data["hooks"]
@@ -179,7 +181,7 @@ pub fn update(
         if !data["hooks"].is_object() {
             data["hooks"] = json!({});
         }
-        for event in if codex { CODEX_EVENTS } else { CLAUDE_EVENTS } {
+        for &event in if codex { CODEX_EVENTS.as_slice() } else { CLAUDE_EVENTS.as_slice() } {
             if data["hooks"].get(event).is_none() {
                 data["hooks"][event] = json!([]);
             }
@@ -189,14 +191,14 @@ pub fn update(
             let group = if codex {
                 json!({"hooks":[{"type":"command","command":command(exe,connection_path,true),"async":!["SessionEnd","Stop","PermissionRequest","UserPromptSubmit"].contains(&event),"timeout":3}]})
             } else {
-                json!({"matcher":match event{"Notification"=>"permission_prompt|elicitation_dialog|elicitation_url_dialog|agent_needs_input|idle_prompt","PreToolUse"=>".*",_=>""},"hooks":[{"type":"http","url":format!("http://127.0.0.1:{}/hook",n(connection,"port")),"headers":{"Authorization":format!("Bearer {}",s(connection,"token")),"X-Mushroom-Messenger":CLAUDE},"timeout":1}]})
+                json!({"matcher":match event{"Notification"=>"permission_prompt|elicitation_dialog|elicitation_url_dialog|agent_needs_input|idle_prompt","PreToolUse"|"PostToolUse"|"PostToolUseFailure"=>".*",_=>""},"hooks":[{"type":"http","url":format!("http://127.0.0.1:{}/hook",n(connection,"port")),"headers":{"Authorization":format!("Bearer {}",s(connection,"token")),"X-Mushroom-Messenger":CLAUDE},"timeout":1}]})
             };
             list.push(group);
         }
     }
     let backup = save(path, &data)?;
     Ok(if install {
-        json!({"file":path,"installed":true,"events":if codex{CODEX_EVENTS}else{CLAUDE_EVENTS},"backup":backup,"trustRequired":codex})
+        json!({"file":path,"installed":true,"events":if codex{CODEX_EVENTS.as_slice()}else{CLAUDE_EVENTS.as_slice()},"backup":backup,"trustRequired":codex})
     } else {
         json!({"installed":false,"backup":backup})
     })

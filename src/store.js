@@ -12,6 +12,7 @@ class Postbox{
   if(event==='SessionStart'){if(!s.round)s.status='idle';}
   else if(event==='UserPromptSubmit'){if(this.data.preferences.autoRead)this.data.letters.filter(n=>n.sessionId===id).forEach(n=>n.read=true);s.round++;s.roundEnded=false;s.status='working';}
   else if(event==='PreToolUse'){if(s.roundEnded)return null;if(input.tool_name==='AskUserQuestion'){s.status='waiting';kind='waiting';body=(source==='codex'?'Codex':'Claude')+' 有一个问题，需要你回到终端回答。';}else{if(this.data.preferences.autoRead)this.data.letters.filter(n=>n.sessionId===id&&n.round===s.round&&n.kind==='waiting').forEach(n=>n.read=true);s.status='working';}}
+  else if(['PostToolUse','PostToolUseFailure'].includes(event)){if(s.roundEnded)return null;if(this.data.preferences.autoRead)this.data.letters.filter(n=>n.sessionId===id&&n.round===s.round&&n.kind==='waiting').forEach(n=>n.read=true);const interrupted=event==='PostToolUseFailure'&&input.is_interrupt===true;s.status=interrupted?'idle':'working';if(interrupted)s.roundEnded=true;}
   else if(event==='PermissionRequest'){if(s.roundEnded)return null;s.status='waiting';kind='waiting';body='Codex 正在等待授权，请回到 Codex 审核。';}
   else if(event==='Interrupt'){s.roundEnded=true;s.status='idle';kind='interrupted';body='Codex 本轮已被中断，请回到会话查看。';}
   else if(event==='Notification'){
