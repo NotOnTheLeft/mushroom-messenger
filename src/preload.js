@@ -7,7 +7,7 @@ contextBridge.exposeInMainWorld('messenger',{
  snapshot:()=>ipcRenderer.invoke('snapshot'),onState:fn=>ipcRenderer.on('state',(_,s)=>fn(s)),onAlert:fn=>ipcRenderer.on('alert',(_,n)=>fn(n)),
  inbox:()=>ipcRenderer.send('inbox'),menu:()=>ipcRenderer.send('menu'),ignore:v=>ipcRenderer.send('ignore',!!v),onPointer:fn=>ipcRenderer.on('pet-pointer',(_,value)=>fn(value)),
  dragStart:()=>ipcRenderer.send('drag-start'),dragEnd:()=>ipcRenderer.send('drag-end'),
- read:id=>ipcRenderer.invoke('read',id),readAll:()=>ipcRenderer.invoke('read-all'),preferences:p=>ipcRenderer.invoke('preferences',p),
+ read:id=>ipcRenderer.invoke('read',id),readAll:ids=>ipcRenderer.invoke('read-all',ids),preferences:p=>ipcRenderer.invoke('preferences',p),
  readVisible:ids=>ipcRenderer.invoke('read-visible',ids),
  install:()=>ipcRenderer.invoke('install-hooks'),uninstall:()=>ipcRenderer.invoke('uninstall-hooks'),demo:kind=>ipcRenderer.invoke('demo',kind),
  folder:id=>ipcRenderer.invoke('folder',id),resume:id=>ipcRenderer.invoke('resume',id),

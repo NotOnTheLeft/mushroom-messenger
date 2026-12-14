@@ -597,7 +597,10 @@ impl Service {
                 Value::Null
             }
             "read-all" => {
-                self.post.mark(None, None);
+                if a.is_null() {self.post.mark(None, None);} else {
+                    let ids=a.as_array().filter(|ids|ids.len()<=200 && ids.iter().all(Value::is_string)).ok_or("无效的已读消息列表")?;
+                    self.post.mark(None,Some(ids));
+                }
                 self.broadcast();
                 Value::Null
             }
