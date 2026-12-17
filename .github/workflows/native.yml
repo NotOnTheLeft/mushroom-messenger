@@ -55,12 +55,15 @@ jobs:
             fi
             arch="${MUSHROOM_NATIVE_TARGET%%-*}"
             if [[ "$arch" == aarch64 ]]; then arch=arm64; fi
-            lipo -verify_arch "$arch" mushroom-messenger
+            lipo mushroom-messenger -verify_arch "$arch"
             mkdir dmg-root
             ditto "${app[0]}" "dmg-root/$(basename "${app[0]}")"
             ln -s /Applications dmg-root/Applications
             image="../../../../Mushroom-Town-3.0.0-macOS-$arch.dmg"
-            hdiutil create -volname "Mushroom Town" -srcfolder dmg-root -format UDZO "$image"
+            for delay in 0 3 10; do
+              sleep "$delay"
+              hdiutil create -ov -volname "Mushroom Town" -srcfolder dmg-root -format UDZO "$image" && break
+            done
             hdiutil verify "$image"
           fi
       - uses: actions/upload-artifact@v4
