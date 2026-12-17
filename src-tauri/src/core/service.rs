@@ -782,10 +782,11 @@ impl Service {
             }
             "usage-snapshot" => self.usage_value.clone(),
             "usage-refresh" => self.refresh(a == true),
+            "usage-binary" if a == "auto" => self.usage_change("binary",json!(""))?,
             "usage-mode" => self.usage_change("mode", a)?,
             "usage-timezone" => self.usage_change("timeZone", a)?,
             "usage-root" | "usage-binary" => {
-                self.native(m,channel,"dialog-open",json!({"title":if channel=="usage-root"{"选择 Codex 数据目录（通常为 .codex）"}else{"选择 Codex 可执行文件"},"properties":[if channel=="usage-root"{"openDirectory"}else{"openFile"}]}));
+                self.native(m,channel,"dialog-open",json!({"title":if channel=="usage-root"{"选择 Codex 数据目录（通常为 .codex）"}else if cfg!(target_os="macos"){"选择 Codex.app 或 codex 命令行程序"}else{"选择 Codex 可执行文件"},"properties":[if channel=="usage-root"{"openDirectory"}else{"openFile"}]}));
                 return Ok(None);
             }
             "install-hooks" | "uninstall-hooks" | "codex-install" | "codex-uninstall" => {

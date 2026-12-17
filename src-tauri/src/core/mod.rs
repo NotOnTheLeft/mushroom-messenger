@@ -1,5 +1,7 @@
 pub mod pulses;
 pub mod portable;
+#[cfg(target_os="macos")]
+mod mac_codex;
 pub mod account;
 pub mod garden;
 pub mod hooks;

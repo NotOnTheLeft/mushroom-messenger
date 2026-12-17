@@ -1,4 +1,6 @@
-# 蘑菇小镇 3.0 · Tauri 桌面版
+# 蘑菇小镇 3.0.1 · Tauri 桌面版
+
+macOS 查询账号用量时，点「自动查找」可以清除旧程序路径并重新检测，不会清除登录数据。可选择 Codex.app 或 codex 命令行程序。若 ChatGPT.app 没有内置可执行的 Codex，需要另行安装 Codex 桌面版或 CLI。
 
 Windows x64 可选择 EXE 安装版、MSI 安装版或便携版，只需选一种。便携版请解压整个压缩包，运行 mushroom-messenger.exe，保留相邻的 runtime 文件夹。需要 Microsoft Edge WebView2 Runtime。旧版和新版使用同一通知端口和用户目录，请先从托盘退出旧版。
 

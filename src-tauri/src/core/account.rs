@@ -28,6 +28,24 @@ fn executable(path: &Path) -> bool {
 }
 pub fn find(settings: &Value) -> Result<PathBuf, String> {
     let chosen = s(settings, "binary");
+    #[cfg(target_os="macos")]
+    {
+        let mut paths=Vec::new();
+        if let Some(bin)=std::env::var_os("CODEX_BIN"){paths.push(PathBuf::from(bin))}
+        for dir in [PathBuf::from("/Applications"), home().join("Applications")] {
+            for app in ["Codex.app","ChatGPT.app"] {paths.push(dir.join(app))}
+        }
+        paths.extend([PathBuf::from("/opt/homebrew/bin/codex"),PathBuf::from("/usr/local/bin/codex"),
+            home().join(".local/bin/codex"),home().join(".npm-global/bin/codex")]);
+        paths.extend(std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
+            .filter(|dir|dir.is_absolute()).map(|dir|dir.join("codex")));
+        return super::mac_codex::resolve(chosen,paths);
+    }
+    #[cfg(not(target_os="macos"))]
+    find_other(chosen)
+}
+#[cfg(not(target_os="macos"))]
+fn find_other(chosen: &str) -> Result<PathBuf,String> {
     if !chosen.is_empty() {
         let p = PathBuf::from(chosen);
         return if executable(&p) {

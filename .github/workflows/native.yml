@@ -39,6 +39,10 @@ jobs:
           python-version: '3.12'
       - run: |
           rustup target add "$MUSHROOM_NATIVE_TARGET"
+          if [[ "$RUNNER_OS" == "macOS" ]]; then
+            rustc --edition=2021 --test src-tauri/src/core/mac_codex.rs -o "$RUNNER_TEMP/check-codex-path"
+            "$RUNNER_TEMP/check-codex-path"
+          fi
           npm ci
           npm run tauri -- build --target "$MUSHROOM_NATIVE_TARGET" --bundles ${{ matrix.bundle }}
       - name: Check service and package
@@ -59,7 +63,7 @@ jobs:
             mkdir dmg-root
             ditto "${app[0]}" "dmg-root/$(basename "${app[0]}")"
             ln -s /Applications dmg-root/Applications
-            image="../../../../Mushroom-Town-3.0.0-macOS-$arch.dmg"
+            image="../../../../Mushroom-Town-3.0.1-macOS-$arch.dmg"
             for delay in 0 3 10; do
               sleep "$delay"
               hdiutil create -ov -volname "Mushroom Town" -srcfolder dmg-root -format UDZO "$image" && break

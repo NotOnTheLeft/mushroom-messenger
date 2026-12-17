@@ -56,7 +56,7 @@
  function render(value){if(!value)return;const changed=(value.mode||'device')!==(data?.mode||'device');data=value;const account=isAccount(),scanning=value.busy||['idle','scanning'].includes(value.status);
   if(changed){selectedDate=null;renderKey='';$('usageModelsCard').hidden=true;}
   for(const b of document.querySelectorAll('[data-usage-mode]')){const active=b.dataset.usageMode===(account?'account':'device');b.classList.toggle('active',active);b.setAttribute('aria-pressed',String(active));}
-  $('usageDeviceCards').hidden=account;$('usageAccountCards').hidden=!account;$('usageTimezoneLabel').hidden=account;$('usageBinary').hidden=!account;$('usageRebuild').hidden=account;
+  $('usageDeviceCards').hidden=account;$('usageAccountCards').hidden=!account;$('usageTimezoneLabel').hidden=account;$('usageBinary').hidden=!account;$('usageAuto').hidden=!account;$('usageAuto').disabled=scanning;$('usageRebuild').hidden=account;
   $('usageScopeNote').textContent=account?'统计当前登录账号的跨设备用量，按服务端返回的日期展示。':'汇总这台设备保留的全部 Codex 日志，可能包含切换账号之前的记录。';
   $('usageRefresh').disabled=scanning;$('usageRebuild').disabled=scanning;$('usageTimezone').disabled=scanning;
   progress(value,scanning,account);
@@ -90,6 +90,6 @@
   catch(e){if(id===serial)render({mode:mode||data?.mode,status:'error',days:[],error:e.message})}
  };
  for(const b of document.querySelectorAll('[data-usage-mode]'))b.onclick=()=>{const mode=b.dataset.usageMode;if(mode!==data?.mode)run(()=>window.messenger.usageMode(mode),mode);else if(!data.busy)$('usageRefresh').click()};
- $('usageRefresh').onclick=()=>run(()=>window.messenger.refreshUsage(false),data?.mode);$('usageRebuild').onclick=()=>run(()=>window.messenger.refreshUsage(true));$('usageRoot').onclick=()=>run(()=>window.messenger.usageRoot());$('usageBinary').onclick=()=>run(()=>window.messenger.usageBinary());$('usageTimezone').onchange=e=>run(()=>window.messenger.usageTimezone(e.target.value));$('usageRange').onchange=()=>{renderKey='';history();};
+ $('usageRefresh').onclick=()=>run(()=>window.messenger.refreshUsage(false),data?.mode);$('usageRebuild').onclick=()=>run(()=>window.messenger.refreshUsage(true));$('usageRoot').onclick=()=>run(()=>window.messenger.usageRoot());$('usageAuto').onclick=()=>run(()=>window.messenger.usageAuto(),'account');$('usageBinary').onclick=()=>run(()=>window.messenger.usageBinary());$('usageTimezone').onchange=e=>run(()=>window.messenger.usageTimezone(e.target.value));$('usageRange').onchange=()=>{renderKey='';history();};
  window.UsageUI={open:()=>run(()=>window.messenger.usageSnapshot())};window.messenger.onUsage(value=>{updates++;render(value)});run(()=>window.messenger.usageSnapshot());
 })();
