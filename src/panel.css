@@ -103,3 +103,15 @@ button:disabled{cursor:default}.quiet{font-size:12px}
 #townLinks button{padding:8px 4px}
 #townLinks button:nth-child(6){background:#f7e9c9;color:#834522}
 @media(max-width:790px){#townView .setting-card{padding:12px}#farmBeds canvas{max-width:82px}#townModes button{padding:5px 9px}.playground-tabs button{font-size:13px}#townLinks button,#farmBeds div{font-size:12px}}
+
+#gardenCode:not([hidden]){display:flex;flex-wrap:wrap;align-items:center;gap:20px;padding:16px;margin:12px 0;background:#f1f3e6;border:1px solid #d8dec5;border-radius:18px}
+#gardenQR{width:185px;height:185px;background:white;image-rendering:pixelated;box-shadow:0 2px 8px #56341d16;border-radius:8px}
+.pair-details{flex:1 1 235px;min-width:0}
+.pair-details h3{font-size:17px;margin:0;color:#395638}
+#gardenCode p{font-size:13px;margin:7px 0;line-height:1.6}
+#gardenAddress{width:100%;max-width:100%;margin:4px 0;padding:7px;border:1px solid #cbcdb4;border-radius:8px;background:#fffdf5;color:#493624;font:inherit;font-size:13px}
+#gardenLinks{display:flex;align-items:center;flex-wrap:wrap;gap:7px;margin:6px 0}
+#gardenUrl{user-select:all;overflow-wrap:anywhere;font-size:12px}
+#gardenCopy{font-size:12px;padding:5px 9px}
+#gardenPin{color:#754026;font-size:19px;letter-spacing:2px}
+#gardenExpiry{font-size:12px}
