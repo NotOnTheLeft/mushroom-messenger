@@ -1,0 +1,11 @@
+{
+  "identifier": "local-desktop",
+  "windows": [
+    "pet",
+    "inbox"
+  ],
+  "permissions": [
+    "core:default",
+    "notification:allow-is-permission-granted"
+  ]
+}

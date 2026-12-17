@@ -1,0 +1,50 @@
+const {test}=require('node:test'),assert=require('node:assert/strict');
+const {FarmSocial}=require('../src/farm-social');
+function setup(mode=1){
+ const s={mode,beds:[-1,2,3,4,-1],trip:[1]},f=new FarmSocial(()=>0);
+ f.sample(1,s,true,true);
+ return {f,s}
+}
+test('only adjacent living neighbors greet and respond, without changing progress',()=>{
+ const {f,s}=setup(),before=structuredClone(s);
+ const e=f.sample(9500,s,true,true);
+ assert.equal(e.i,2);assert.equal(e.visit,false);
+ assert.ok(FarmSocial.bed({...e,age:230},2).jump>10);
+ assert.ok(FarmSocial.bed({...e,age:650},3).jump>10);
+ assert.deepEqual(before,s);s.beds[3]=-1;
+ assert.equal(f.sample(10600,s,true,true),null)
+});
+test('work mode, dragging and empty beds suppress interaction',()=>{
+ for(const mode of [0,1,2]){
+  const {f,s}=setup(mode);
+  if(!mode)assert.equal(f.sample(25000,s,true,true),null);
+  assert.equal(f.sample(25050,s,false,true),null);
+  s.beds.fill(-1);f.sample(26000,s,true,true);assert.equal(f.sample(55000,s,true,true),null)
+ }
+});
+test('courier visits only during idle, aborts on harvest or incoming mail',()=>{
+ const {f,s}=setup();f.nextPair=Infinity;
+ assert.equal(f.sample(24000,s,true,false),null);
+ const v=f.sample(25000,s,true,true);assert.ok(v.visit);assert.equal(v.i,3);
+ assert.equal(f.sample(26000,s,false,true),null);
+ f.nextVisit=1;f.sample(27000,s,true,true);s.beds[3]=-1;assert.equal(f.sample(27500,s,true,true),null)
+});
+test('visit routes stay on screen, clear tall hats and return home',()=>{
+ for(const mode of [1,2])for(let i=0;i<5;i++)for(const h of [49,55,73]){
+  const home=mode===1?630:395;
+  for(let age=0;age<=5400;age+=20){
+   const v=FarmSocial.courier({mode,i,age},home,h);
+   assert.ok(v.y-210*v.size>=13.99&&v.y<=277);
+   assert.ok(v.x-100*v.size>=0&&v.x+100*v.size<=760);
+   if(!age||age===5400)assert.equal(v.x,home)
+  }
+ }
+});
+
+test('full beds leave feet on the open edge, away from the mailbox',()=>{
+ for(const mode of [1,2]){
+  const {f,s}=setup(mode);s.beds.fill(2);s.trip[0]=-1;
+  const e=f.sample(24000,s,true,true);
+  assert.equal(e.i,mode===1?0:4);assert.equal(e.left,mode===1)
+ }
+});

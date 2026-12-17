@@ -1,0 +1,73 @@
+name: Native desktop
+on:
+  workflow_dispatch:
+  push:
+    branches: [mushroom-town-v3]
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            bundle: nsis,msi
+          - os: macos-latest
+            target: aarch64-apple-darwin
+            bundle: app
+          - os: macos-latest
+            target: x86_64-apple-darwin
+            bundle: app
+    runs-on: ${{ matrix.os }}
+    env:
+      CARGO_PROFILE_RELEASE_LTO: "false"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "12"
+      CARGO_PROFILE_RELEASE_OPT_LEVEL: "s"
+      MUSHROOM_NATIVE_TARGET: ${{ matrix.target }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: |
+          rustup target add "$MUSHROOM_NATIVE_TARGET"
+          npm ci
+          npm run tauri -- build --target "$MUSHROOM_NATIVE_TARGET" --bundles ${{ matrix.bundle }}
+      - name: Check service and package
+        run: |
+          cd "src-tauri/target/$MUSHROOM_NATIVE_TARGET/release"
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            python ../../../../build/native-displays.py mushroom-messenger.exe
+            cp bundle/nsis/*.exe ../../../../Mushroom-Windows-x64-setup.exe
+            cp bundle/msi/*.msi ../../../../Mushroom-Windows-x64.msi
+          else
+            app=(bundle/macos/*.app)
+            if [[ "$(uname -m)" == "${MUSHROOM_NATIVE_TARGET%%-*}" || "$(uname -m)" == arm64 && "$MUSHROOM_NATIVE_TARGET" == aarch64-* ]]; then
+              python ../../../../build/native-displays.py mushroom-messenger
+            fi
+            arch="${MUSHROOM_NATIVE_TARGET%%-*}"
+            if [[ "$arch" == aarch64 ]]; then arch=arm64; fi
+            lipo -verify_arch "$arch" mushroom-messenger
+            mkdir dmg-root
+            ditto "${app[0]}" "dmg-root/$(basename "${app[0]}")"
+            ln -s /Applications dmg-root/Applications
+            image="../../../../Mushroom-Town-3.0.0-macOS-$arch.dmg"
+            hdiutil create -volname "Mushroom Town" -srcfolder dmg-root -format UDZO "$image"
+            hdiutil verify "$image"
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Mushroom-${{ matrix.target }}
+          path: |
+            ./Mushroom-Windows-x64-setup.exe
+            ./Mushroom-*.dmg
+            ./Mushroom-*.msi
+          if-no-files-found: error

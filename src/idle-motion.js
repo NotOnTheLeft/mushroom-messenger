@@ -15,7 +15,7 @@
    if(this.kind&&ms-this.start>=this.duration){this.kind=null;this.nextAt=ms+(6500+this.random()*7000)*rate;}
    if(!this.kind&&ms>=this.nextAt){let pool=['stamp','sortmail','swing','airplane','cookie'];if(this.lastKind!==null)pool.push('stamp','sortmail','swing','airplane','cookie','sway','look','hop','stretch','nod');if(ms-this.idleSince>=12000&&ms-this.lastThoughtAt>=30000)pool.push('think','think','think');if(ms-this.idleSince>=45000)pool.push('nap');if(options.care)pool.push('care','care');pool=pool.filter(k=>k!==this.lastKind);this.begin(pool[Math.floor(this.random()*pool.length)],ms,this.random()<.5?-1:1);}
    const out=neutral();if(!this.kind)return out;out.kind=this.kind;const t=clamp((ms-this.start)/this.duration),fade=Math.sin(Math.PI*t),dir=this.direction;out.progress=t;
-   if(['stamp','sortmail','swing','airplane','cookie'].includes(this.kind)){out.assetBlend=ease(t/.07)*(1-ease((t-.93)/.07));if(this.kind==='airplane')out.x=-70*out.assetBlend;return out;}
+   if(['stamp','sortmail','swing','airplane','cookie'].includes(this.kind)){out.assetBlend=ease(t/.07)*(1-ease((t-.93)/.07));if(this.kind==='airplane')out.x=-6*out.assetBlend;return out;}
    if(this.kind==='sway'){out.x=Math.sin(t*Math.PI*4)*9*fade;out.rotation=Math.sin(t*Math.PI*4)*.065*fade;}
    if(this.kind==='look'){out.x=Math.sin(t*Math.PI*3)*17*fade*dir;out.rotation=Math.sin(t*Math.PI*3)*.055*fade*dir;out.sx=1-.045*fade;}
    if(this.kind==='hop'){

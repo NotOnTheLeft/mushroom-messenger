@@ -1,31 +1,11 @@
-# Release binaries and downloaded Electron runtimes
-/release/
-*.zip
-*.dmg
-*.exe
 node_modules/
-
-# Keep build sources, exclude caches, generated protocols, profiles and usage data
-/build/*
-!/build/package.py
-!/build/mac-first-launch.command
-!/build/mac-entitlements.plist
-!/build/mushroom.icns
-!/build/cloudflared-LICENSE.txt
-!/build/mac-dmg.py
+dist/
+release/
+.toolchain/
+src-tauri/target/
+src-tauri/gen/
+src-tauri/resources/
 __pycache__/
-*.pyc
-
-# Local captures and verification output
-/*.png
-/*.json
 *.log
-
-# Credentials and machine-specific configuration
-.env
-.env.*
-*.pem
-*.p12
-*.key
+.env*
 .DS_Store
-Thumbs.db

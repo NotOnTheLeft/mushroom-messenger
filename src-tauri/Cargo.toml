@@ -1,0 +1,43 @@
+[package]
+name = "mushroom-messenger"
+version = "3.0.0"
+edition = "2021"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon", "image-png", "macos-private-api"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+chrono = { version = "0.4", features = ["serde"] }
+chrono-tz = "0.10"
+iana-time-zone = "0.1"
+sha2 = "0.10"
+uuid = { version = "1", features = ["v4"] }
+rand = "0.8"
+rsa = "0.10"
+regex = "1"
+base64 = "0.22"
+tiny_http = { version = "0.12", features = ["ssl-rustls"] }
+rcgen = { version = "0.14", features = ["x509-parser"] }
+x509-parser = "0.18"
+time = "0.3"
+if-addrs = "0.13"
+notify = "8"
+dunce = "1"
+tauri-plugin-dialog = "2"
+tauri-plugin-opener = "2"
+tauri-plugin-clipboard-manager = "2"
+tauri-plugin-notification = "2.8.1"
+tauri-plugin-single-instance = "2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging", "Win32_Graphics_Gdi", "Win32_System_SystemInformation"] }
+
+[profile.release]
+panic = "abort"
+codegen-units = 1
+lto = true
+opt-level = "z"
+strip = true
