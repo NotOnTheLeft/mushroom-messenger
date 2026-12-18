@@ -26,6 +26,49 @@ fn executable(path: &Path) -> bool {
                 .unwrap_or(false)
         }
 }
+#[cfg(windows)]
+fn store_cli() -> Option<PathBuf> {
+    use std::{ffi::OsString, os::windows::ffi::OsStringExt, ptr::null_mut};
+    use windows_sys::Win32::{
+        Foundation::ERROR_INSUFFICIENT_BUFFER,
+        Storage::Packaging::Appx::{GetPackagePathByFullName, GetPackagesByPackageFamily},
+    };
+
+    // Explorer does not inherit the CLI's PATH and WindowsApps may deny enumeration.
+    let family: Vec<u16> = "OpenAI.Codex_2p2nqsd0c76g0".encode_utf16().chain([0]).collect();
+    let (mut count, mut len) = (0, 0);
+    // SAFETY: the initial calls only request lengths. The second calls use buffers
+    // of those lengths; the package-name storage stays alive for the whole loop.
+    unsafe {
+        if GetPackagesByPackageFamily(family.as_ptr(), &mut count, null_mut(), &mut len, null_mut())
+            != ERROR_INSUFFICIENT_BUFFER || count == 0 || len == 0 {
+            return None;
+        }
+        let mut names = vec![null_mut(); count as usize];
+        let mut storage = vec![0u16; len as usize];
+        if GetPackagesByPackageFamily(family.as_ptr(), &mut count, names.as_mut_ptr(), &mut len, storage.as_mut_ptr()) != 0 {
+            return None;
+        }
+        for name in names.into_iter().take(count as usize) {
+            let mut size = 0;
+            if name.is_null() || GetPackagePathByFullName(name, &mut size, null_mut()) != ERROR_INSUFFICIENT_BUFFER || size == 0 {
+                continue;
+            }
+            let mut buf = vec![0u16; size as usize];
+            if GetPackagePathByFullName(name, &mut size, buf.as_mut_ptr()) != 0 || size < 2 {
+                continue;
+            }
+            let dir = PathBuf::from(OsString::from_wide(&buf[..size as usize - 1]));
+            let cli = dir.join("app/resources/codex.exe");
+            if executable(&cli) {
+                return Some(cli);
+            }
+        }
+    }
+    None
+}
+
+
 pub fn find(settings: &Value) -> Result<PathBuf, String> {
     let chosen = s(settings, "binary");
     #[cfg(target_os="macos")]
@@ -48,21 +91,30 @@ pub fn find(settings: &Value) -> Result<PathBuf, String> {
 fn find_other(chosen: &str) -> Result<PathBuf,String> {
     if !chosen.is_empty() {
         let p = PathBuf::from(chosen);
-        return if executable(&p) {
-            Ok(p)
-        } else {
-            Err("选择的 Codex 程序不可用，请重新选择可执行文件。".into())
-        };
+        if executable(&p) {
+            return Ok(p);
+        }
+        #[cfg(windows)]
+        if p.components().any(|c| c.as_os_str().eq_ignore_ascii_case("WindowsApps"))
+            && p.ends_with("app/resources/codex.exe") {
+            if let Some(cli) = store_cli() {
+                return Ok(cli);
+            }
+        }
+        return Err("所选的 Codex 程序不可用，请点「自动查找」或重新选择可执行文件。".into());
     }
     let mut candidates = Vec::new();
     if let Some(p) = std::env::var_os("CODEX_BIN") {
         candidates.push(p.into());
     }
+    #[cfg(windows)]
+    if let Some(cli) = store_cli() { candidates.push(cli); }
     let path = std::env::var_os("PATH").unwrap_or_default();
     let dirs: Vec<_> = std::env::split_paths(&path).collect();
     for dir in &dirs {
         candidates.push(dir.join(if cfg!(windows) { "codex.exe" } else { "codex" }));
     }
+    if let Some(cli) = candidates.iter().find(|p| executable(p)) {return Ok(cli.clone())}
     if cfg!(windows) {
         fn scan(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
             if depth == 0 {

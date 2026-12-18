@@ -86,6 +86,7 @@ pub struct Service {
     mailbox_due:i64,
     last_usage: i64,
     last_prune: i64,
+    opencode_last: i64,
     last_wait_reconcile: i64,
     wait_cursor: usize,
     watcher: Option<notify::RecommendedWatcher>,
@@ -172,6 +173,7 @@ impl Service {
             local_busy:false,last_local:0,next_inbox_update:0,mailbox_due:i64::MAX,
             last_usage: 0,
             last_prune: 0,
+            opencode_last: 0,
             last_wait_reconcile: 0,
             wait_cursor: 0,
             watcher: None,
@@ -215,7 +217,7 @@ impl Service {
     fn snapshot(&self) -> Value {
         merge(
             self.mail_view(),
-            &json!({"meeting":self.meeting,"autoQuiet":self.auto_quiet,"backupDay":self.backup_day,"systemNotificationsAvailable":!cfg!(windows),"navigation":self.navigation,"companion":self.companion.snapshot(now()),"privacy":{"dataDirectory":self.profile,"phoneEnabled":self.garden.snapshot()["enabled"],"phoneConnected":self.garden.connected()},"codexHooks":hooks::status(&self.codex_file(),true),"hooks":hooks::status(&self.claude,false),"platform":platform(),"version":env!("CARGO_PKG_VERSION")}),
+            &json!({"meeting":self.meeting,"autoQuiet":self.auto_quiet,"backupDay":self.backup_day,"systemNotificationsAvailable":!cfg!(windows),"navigation":self.navigation,"companion":self.companion.snapshot(now()),"privacy":{"dataDirectory":self.profile,"phoneEnabled":self.garden.snapshot()["enabled"],"phoneConnected":self.garden.connected()},"opencodeHooks":super::opencode::status(self.opencode_last),"codexHooks":hooks::status(&self.codex_file(),true),"hooks":hooks::status(&self.claude,false),"platform":platform(),"version":env!("CARGO_PKG_VERSION")}),
         )
     }
     fn menu(&self) -> Value {
@@ -236,7 +238,7 @@ impl Service {
             {"type":"separator"},
             {"id":"sound-menu","label":"声音与提醒","submenu":[{"id":"menu.5","label":"柔和提示音","type":"checkbox","checked":p["sound"]},{"id":"menu.7","label":"系统通知","type":"checkbox","checked":p["notifications"]},{"id":"menu.notification-test","label":"测试系统通知"},{"id":"menu.privacy","label":"安静时段与隐私"}]},
             {"id":"appearance-menu","label":"外观与待机","submenu":[{"id":"menu.8","label":"待机小动作","type":"checkbox","checked":p["idleMotion"]},{"id":"menu.9","label":"小镇大小","submenu":([0.8,1.,1.2,1.4].iter().enumerate().map(|(i,scale)|json!({"id":format!("menu.9.{i}"),"label":format!("{}%",(scale*100.)as i32),"type":"radio","checked":p["scale"].as_f64()==Some(*scale)})).collect::<Vec<_>>())},{"id":"menu.10","label":"恢复默认大小"},{"id":"menu.11","label":"回到屏幕角落"}]},
-            {"id":"connection-menu","label":"连接与用量","submenu":[{"id":"menu.settings","label":"Claude / Codex 连接设置"},{"id":"menu.tokens","label":"Codex 用量统计"},{"id":"menu.companion","label":"专注与陪伴"}]},
+            {"id":"connection-menu","label":"连接与用量","submenu":[{"id":"menu.settings","label":"AI 工具连接设置"},{"id":"menu.tokens","label":"Codex 用量统计"},{"id":"menu.companion","label":"专注与陪伴"}]},
             {"type":"separator"},{"id":"menu.13","label":"退出蘑菇信使"}
         ]);
         if cfg!(windows) {
@@ -298,12 +300,23 @@ impl Service {
         if !self.meeting && !self.auto_quiet && b(&self.post.data["preferences"], "notifications") && b(&decision, "system") {
             effect(
                 "notification",
-                json!({"id":format!("notification-{}",now()%2147483647),"title":format!("蘑菇信使 · {}{}",if s(note,"source")=="codex"{"Codex · "}else{""},s(&safe,"project")),"body":format!("{}\n{}",s(&safe,"title"),short(s(&safe,"body"),140)),"silent":true}),
+                json!({"id":format!("notification-{}",now()%2147483647),"title":format!("蘑菇信使 · {}{}",if s(note,"source")=="codex"{"Codex · "}else if s(note,"source")=="opencode"{"OpenCode · "}else{""},s(&safe,"project")),"body":format!("{}\n{}",s(&safe,"title"),short(s(&safe,"body"),140)),"silent":true}),
                 "pet",
             );
         }
     }
     fn receive(&mut self, input: &Value) -> Result<(), String> {
+        if s(input,"source")=="opencode" {
+            if !b(&super::opencode::status(0),"installed") { return Ok(()); }
+            self.opencode_last=now();
+            if s(input,"hook_event_name")=="OpenCodeReady" {
+                self.broadcast();
+                return Ok(());
+            }
+        } else if s(input,"source")=="terminal" && s(input,"tool_name")=="OpenCode"
+            && self.opencode_last>0 && b(&super::opencode::status(0),"installed") {
+            return Ok(());
+        }
         if let Some(note) = self.post.receive(input, now())? {
             self.companion.mail(&note, now());
             self.broadcast();
@@ -362,7 +375,7 @@ impl Service {
         self.bounds["height"] = json!(h);
         effect("size", json!({"width":w,"height":h}), "pet");
         self.position(x, y);
-        effect("ignore", json!({"value":!panel}), "pet");
+        // Resizing must not override the current garden or panel mouse policy.
     }
     fn navigate_inbox(&mut self, view: &str) {
         self.navigation = json!({"id":id(),"view":view});
@@ -580,6 +593,8 @@ impl Service {
             "read",
             "read-visible",
             "preferences",
+            "opencode-setup",
+            "terminal-setup",
             "install-hooks",
             "uninstall-hooks",
             "demo",
@@ -789,6 +804,24 @@ impl Service {
                 self.native(m,channel,"dialog-open",json!({"title":if channel=="usage-root"{"选择 Codex 数据目录（通常为 .codex）"}else if cfg!(target_os="macos"){"选择 Codex.app 或 codex 命令行程序"}else{"选择 Codex 可执行文件"},"properties":[if channel=="usage-root"{"openDirectory"}else{"openFile"}]}));
                 return Ok(None);
             }
+            "opencode-setup" => {
+                let version=a.as_str().ok_or("请选择插件版本")?;
+                super::opencode::update(&self.profile,version)?;
+                self.opencode_last=0;
+                if version=="off" {
+                    for session in self.post.data["sessions"].as_object_mut().unwrap().values_mut() {
+                        if s(session,"source")=="opencode" {session["status"]=json!("ended");}
+                    }
+                    self.post.save()?;
+                }
+                self.broadcast();
+                super::opencode::status(0)
+            }
+            "terminal-setup" => {
+                let cmd=super::terminal::setup(s(&a,"shell"),s(&a,"mode"),&self.exe,&self.profile)?;
+                effect("clipboard",json!({"text":cmd}),"pet");
+                json!(cmd)
+            }
             "install-hooks" | "uninstall-hooks" | "codex-install" | "codex-uninstall" => {
                 let codex = channel.starts_with("codex-");
                 let out = hooks::update(
@@ -856,6 +889,7 @@ impl Service {
                     .find(|v| v["id"] == a)
                     .cloned();
                 if let Some(note) = note.filter(|v| !b(v, "demo")) {
+                    if s(&note,"source")=="terminal" {return Ok(Some(Value::Null));}
                     if channel == "folder" {
                         let path = PathBuf::from(s(&note, "cwd"));
                         if !s(&note, "cwd").is_empty() && path.exists() {
@@ -895,7 +929,7 @@ impl Service {
                         };
                         effect(
                             "clipboard",
-                            json!({"text":format!("{prefix}{}{native}",if s(&note,"source")=="codex"{"codex resume "}else{"claude --resume "})}),
+                            json!({"text":format!("{prefix}{}{native}",if s(&note,"source")=="codex"{"codex resume "}else if s(&note,"source")=="opencode"{"opencode --session "}else{"claude --resume "})}),
                             "pet",
                         );
                     }

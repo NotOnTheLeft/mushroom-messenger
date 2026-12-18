@@ -289,17 +289,14 @@ impl Postbox {
         if native.is_empty() {
             return Err("Missing session".into());
         }
-        let source = if s(input, "source") == "codex" {
-            "codex"
-        } else {
-            "claude"
+        let source = match s(input, "source") {
+            "opencode" => "opencode",
+            "terminal" => "terminal",
+            "codex" => "codex",
+            _ => "claude",
         };
-        let sid = if source == "codex" {
-            format!("codex:{native}")
-        } else {
-            native.clone()
-        };
-        let cwd = short(&text(&input["cwd"]), 4096);
+        let sid = if source == "claude" { native.clone() } else { format!("{source}:{native}") };
+        let cwd = if source == "terminal" { String::new() } else { short(&text(&input["cwd"]), 4096) };
         let project = |cwd: &str| {
             cwd.replace('\\', "/")
                 .rsplit('/')
@@ -315,13 +312,28 @@ impl Postbox {
             session["cwd"] = json!(cwd);
             session["project"] = json!(project(&cwd));
         }
-        self.data["sessions"][&sid] = session.clone();
+        if source != "terminal" { self.data["sessions"][&sid] = session.clone(); }
         let mut kind = "";
         let mut body = String::new();
         let event = s(input, "hook_event_name");
         let round = n(&session, "round");
         let prefs = self.data["preferences"].clone();
+        if source=="opencode" && matches!(event,"Stop"|"StopFailure"|"SessionEnd"|"Interrupt"|"PreToolUse") {
+            for v in self.data["letters"].as_array_mut().unwrap() {
+                if s(v,"sessionId")==sid && n(v,"round")==round && s(v,"kind")=="waiting" {
+                    v["read"]=json!(true);
+                }
+            }
+        }
         match event {
+            "Stop" | "StopFailure" if source == "terminal" => {
+                session["project"] = json!(short(s(input, "tool_name"), 32));
+                body = short(s(input, "message"), 90);
+                kind = if event == "Stop" { "done" } else { "error" };
+                session["status"] = json!("ended");
+                session["roundEnded"] = json!(true);
+            }
+            _ if source == "terminal" => return Ok(None),
             "SessionStart" => {
                 if round == 0 {
                     session["status"] = json!("idle");
@@ -413,7 +425,7 @@ impl Postbox {
                 session["roundEnded"] = json!(true);
                 session["status"] = json!("idle");
                 kind = "interrupted";
-                body = "Codex 本轮已被中断，请回到会话查看。".into();
+                body = format!("{} 本轮已被中断，请回到会话查看。", if source=="opencode" {"OpenCode"} else {"Codex"});
             }
             "Notification" => {
                 let ty = s(input, "notification_type");
@@ -479,17 +491,22 @@ impl Postbox {
             }
             _ => return Ok(None),
         }
-        self.data["sessions"][&sid] = session.clone();
+        if source != "terminal" { self.data["sessions"][&sid] = session.clone(); }
         let mut notification = None;
         if !kind.is_empty() {
             let title = match kind {
+                "done" if source=="terminal" => "终端任务已结束",
+                "error" if source=="terminal" => "终端任务异常退出",
                 "done" => "本轮回复结束",
                 "waiting" => "需要你确认",
                 "error" => "本轮发生异常",
                 "background" => "已回复，后台仍在工作",
                 _ => "本轮已中断",
             };
-            let signature = format!("{sid}:{}:{kind}", n(&session, "round"));
+            let mut signature = format!("{sid}:{}:{kind}", n(&session, "round"));
+            if source=="opencode" && kind=="waiting" {
+                signature.push_str(&short(s(input,"tool_use_id"),100));
+            }
             let ansi = Regex::new("\u{1b}\\[[0-9;]*[A-Za-z]").unwrap();
             let mut normalized = short(&ansi.replace_all(&body, ""), 2500);
             if !b(&prefs, "saveSummaries") {
@@ -508,6 +525,13 @@ impl Postbox {
                 }
             } else {
                 let note = json!({"id":id(),"signature":signature,"sessionId":sid,"nativeSessionId":native,"source":source,"round":session["round"],"kind":kind,"title":title,"body":normalized,"cwd":session["cwd"],"project":session["project"],"createdAt":at,"updatedAt":at,"read":false,"demo":session["demo"]});
+                let mut note=note;
+                if source=="opencode" && kind=="done" {
+                    let u=&input["usage"];
+                    if n(u,"input")>0 || n(u,"output")>0 {
+                        note["usage"]=json!({"input":n(u,"input"),"output":n(u,"output"),"session":s(u,"scope")=="session"});
+                    }
+                }
                 letters.insert(0, note.clone());
                 notification = Some(note);
             }

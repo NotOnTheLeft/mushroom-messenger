@@ -2,7 +2,16 @@
 let state=null,alert=null,alertUntil=0,ignore=true,dragging=false,press=null;const boot=Date.now(),seen=new Set();let lastRender=0,dragVelocity=0;const feedback=new PetFeedback();const natureAudio=new NatureAudio();const courier=new CourierMotion(),pad=(canvas.width-520)/2;g.translate(pad,0);const lifeMotion=new LifeMotion(),idleMotion=new IdleMotion(),idleArt=new IdleArt(),companionArt=new CompanionArt(),thinkingArt=new ThinkingArt();let companionNotice=null,companionNoticeUntil=0;
 const waterMotion=new GardenMotion(gardenSound),waterArt=new GardenArt(waterMotion),coffeeMotion=new CoffeeMotion(gardenSound),coffeeArt=new CoffeeArt(coffeeMotion);waterMotion.mode="water";let garden=waterMotion,gardenArt=waterArt;let wateringPointer=false,lastGardenReport=0;
 function gardenAvailable(){return !!state&&state.pose==='idle'&&state.companion?.focus?.phase!=='running'&&!dragging&&!(alert&&performance.now()<alertUntil);}
-function gardenSound(kind){if(kind==='rainbow')window.messenger.companionAction?.('water');if(['end','pour-stop'].includes(kind))natureAudio.water(0);if(kind==='end'){canvas.style.cursor='';ignore=null;window.messenger.ignore(true);return;}if(!state)return;if(state.preferences.sound&&['drink','rainbow','slide'].includes(kind))natureAudio.play(kind);}
+function gardenSound(kind){if(kind==='rainbow')window.messenger.companionAction?.('water');if(['end','pour-stop'].includes(kind))natureAudio.water(0);if(kind==='end'){
+ // Switching tools cancels the old one and starts the next in the same turn.
+ // Do not send a competing click-through request while the new tool is active.
+ wateringPointer=false;
+ queueMicrotask(()=>{
+  if(garden.active)return;
+  canvas.style.cursor='';ignore=null;window.messenger.ignore(true);
+ });
+ return;
+}if(!state)return;if(state.preferences.sound&&['drink','rainbow','slide'].includes(kind))natureAudio.play(kind);}
 function startGarden(mode=garden.mode){if(!gardenAvailable())return;if(mode!==garden.mode){garden.cancel();garden=mode==='coffee'?coffeeMotion:waterMotion;gardenArt=mode==='coffee'?coffeeArt:waterArt;}garden.start(performance.now());idleMotion.cancel?.();ignore=false;canvas.style.cursor='none';window.messenger.ignore(false);}
 window.messenger.onGardenControl?.(command=>{if(command.type==='stop'){garden.cancel();return;}if(command.type==='slide'){garden.slide?.(performance.now());return;}if(!gardenAvailable())return;if(command.type==='mode'||command.type==='start'){startGarden(command.mode==='coffee'?'coffee':'water');if(typeof command.receiveEffect==='boolean')coffeeMotion.receiveEffect=command.receiveEffect;return;}if(command.mode&&command.mode!==garden.mode)return;if(command.type==='position'){if(!Number.isFinite(command.x)||!Number.isFinite(command.y))return;startGarden();garden.inputSource='phone';garden.remotePosition={x:command.x,y:command.y};return;}if(command.type==='flow'){if(command.rate>0)startGarden();garden.water(command.rate,performance.now(),'phone');}});
 let mailPress=null,mailBusy=false,mailHover=null,mailZoom=1;
@@ -55,7 +64,7 @@ function frame(ms,schedule=true){const renderDt=Math.min(.05,Math.max(0,(ms-(las
  if(motion.sleep>.1){g.save();g.fillStyle='#8c9b86';for(let i=0;i<3;i++){const a=(ms/1700+i*.25)%1;g.globalAlpha=motion.sleep*(1-a)*.8;g.font=(19+i*5)+'px Georgia,serif';g.fillText('z',370+i*20,205-a*58-i*12);}g.restore();}
  if(garden.active)gardenArt.front(g,ms);waterArt.controls(g,!visit&&pose==='idle'&&!dragging&&!coffeeMotion.active);coffeeArt.controls(g,!visit&&pose==='idle'&&!dragging);
  const unread=state?.unread||0;if(unread){g.beginPath();g.arc(445,207,31,0,Math.PI*2);g.fillStyle=mailHover==='all'?'#b4442d':'#d45739';g.fill();g.lineWidth=4;g.strokeStyle='#74351f';g.stroke();g.fillStyle='#fff9e9';g.textAlign='center';g.font=unread>99?'bold 23px system-ui':'bold 32px system-ui';g.fillText(unread>99?'99+':unread,445,219);g.textAlign='left';}
- const note=mailTarget(ms);if(note){SpeechBubble.draw(g,{label:(note.source==='codex'?'Codex':'Claude')+' · '+note.project,text:note.title,kind:note.kind});}else if(motion.kind==='think'){SpeechBubble.thought(g,{text:motion.thought,opacity:motion.thoughtBlend,ms});}else if(companionNotice&&ms<companionNoticeUntil&&pose==='idle'&&!garden.active){SpeechBubble.draw(g,{text:companionNotice});}else if(focused&&!activeNote){const left=Math.max(0,Math.ceil((state.companion.focus.endAt-Date.now())/1000));SpeechBubble.draw(g,{label:'一起专注',text:Math.floor(left/60)+':'+String(left%60).padStart(2,'0')+' · 陪你专注'});}else if(pose==='working'){
+ const note=mailTarget(ms);if(note){SpeechBubble.draw(g,{label:(note.source==='terminal'?'终端':note.source==='opencode'?'OpenCode':note.source==='codex'?'Codex':'Claude')+' · '+note.project,text:note.title,kind:note.kind});}else if(motion.kind==='think'){SpeechBubble.thought(g,{text:motion.thought,opacity:motion.thoughtBlend,ms});}else if(companionNotice&&ms<companionNoticeUntil&&pose==='idle'&&!garden.active){SpeechBubble.draw(g,{text:companionNotice});}else if(focused&&!activeNote){const left=Math.max(0,Math.ceil((state.companion.focus.endAt-Date.now())/1000));SpeechBubble.draw(g,{label:'一起专注',text:Math.floor(left/60)+':'+String(left%60).padStart(2,'0')+' · 陪你专注'});}else if(pose==='working'){
   g.save();g.translate(trip.x*.7,-64);SpeechBubble.draw(g,{text:trip.text});g.restore()
  }
 

@@ -1,6 +1,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod core;
 mod hook_bridge;
+#[cfg(any(target_os = "macos", test))]
+mod mac_geometry;
 use serde_json::{json, Value};
 use std::{
     collections::HashMap,
@@ -257,8 +259,12 @@ fn native_effect(app: tauri::AppHandle, message: Value) {
             }
             "all-workspaces" => {
                 if let Some(w) = win {
-                    let _ =
-                        w.set_visible_on_all_workspaces(args["value"].as_bool().unwrap_or(false));
+                    let visible = args["value"].as_bool().unwrap_or(false);
+                    let _ = w.set_visible_on_all_workspaces(visible);
+                    #[cfg(target_os = "macos")]
+                    if visible && w.label() == "pet" {
+                        keep_pet_on_desktop(&w);
+                    }
                 }
             }
             "clipboard" => {
@@ -642,20 +648,38 @@ fn power_state(_: &tauri::Monitor) -> (bool,bool) {
 fn power_state(_: &tauri::Monitor) -> (bool,bool) { (false,false) }
 
 #[cfg(target_os = "macos")]
+fn keep_pet_on_desktop(w: &tauri::WebviewWindow) {
+    if let Ok(raw) = w.ns_window() {
+        // SAFETY: native_effect runs on the main thread while w owns the window.
+        unsafe { mac_geometry::pin_to_desktop(raw) };
+    }
+}
+
+#[cfg(target_os = "macos")]
 fn bound_single_screen(w: &tauri::WebviewWindow, pos: LogicalPosition<f64>) -> LogicalPosition<f64> {
     let (Ok(monitors), Ok(size)) = (w.available_monitors(), w.outer_size()) else { return pos };
     let [monitor] = monitors.as_slice() else { return pos };
+    let scale = monitor.scale_factor();
+    let pet = mac_geometry::Area {
+        x:pos.x, y:pos.y, width:size.width as f64 / scale, height:size.height as f64 / scale,
+    };
+    let (x,y) = pet.fit(&mac_work_area(monitor));
+    LogicalPosition::new(x,y)
+}
+
+#[cfg(target_os = "macos")]
+fn mac_work_area(monitor: &tauri::Monitor) -> mac_geometry::Area {
     let area = monitor.work_area();
     let scale = monitor.scale_factor();
-    let left = area.position.x as f64 / scale;
-    let top = area.position.y as f64 / scale;
-    LogicalPosition::new(
-        pos.x.clamp(left, left + area.size.width.saturating_sub(size.width) as f64 / scale),
-        pos.y.clamp(top, top + area.size.height.saturating_sub(size.height) as f64 / scale),
-    )
+    mac_geometry::Area {
+        x: area.position.x as f64 / scale, y: area.position.y as f64 / scale,
+        width: area.size.width as f64 / scale, height: area.size.height as f64 / scale,
+    }
 }
 
 fn track_pointer(app: tauri::AppHandle) {
+    #[cfg(target_os = "macos")]
+    let mut mac_display = None;
     let mut last_bounds=None;
     let mut last_area=None;
     let mut last_inbox=None;
@@ -684,6 +708,39 @@ fn track_pointer(app: tauri::AppHandle) {
         let state = app.state::<NativeState>();
         let dragging = state.dragging.load(Ordering::Relaxed);
         let backend = state.backend.clone();
+        #[cfg(target_os = "macos")]
+        if mac_display.is_none() || (!dragging && checked.elapsed() >= Duration::from_millis(400)) {
+            if let Ok(Some(primary)) = w.primary_monitor() {
+                mac_display = Some(primary.scale_factor());
+                // AppKit can briefly return no current screen when a display is disconnected.
+                if !dragging && w.is_visible().unwrap_or(false) {
+                    let pet = mac_geometry::Area {
+                        x:position.x as f64/scale, y:position.y as f64/scale,
+                        width:size.width as f64/scale, height:size.height as f64/scale,
+                    };
+                    if !pet.intersects(&mac_work_area(&primary)) {
+                        if let Ok(screens) = w.available_monitors() {
+                            if !screens.is_empty() && !screens.iter().any(|m| pet.intersects(&mac_work_area(m))) {
+                                let (x,y) = pet.fit(&mac_work_area(&primary));
+                                let _ = w.set_position(LogicalPosition::new(x,y));
+                                checked = std::time::Instant::now();
+                                continue;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        let raw_cursor = (cursor.x,cursor.y);
+        #[cfg(target_os = "macos")]
+        let cursor_scale = mac_display.unwrap_or(scale);
+        #[cfg(not(target_os = "macos"))]
+        let cursor_scale = scale;
+        #[cfg(target_os = "macos")]
+        let cursor = {
+            let (x,y) = mac_geometry::relative_to_window(raw_cursor,cursor_scale,scale);
+            tauri::PhysicalPosition::new(x,y)
+        };
         let key=(cursor.x,cursor.y,position,size,scale);
         let inside=cursor.x>=position.x as f64 && cursor.y>=position.y as f64
             && cursor.x<(position.x as f64+size.width as f64) && cursor.y<(position.y as f64+size.height as f64);
@@ -698,8 +755,8 @@ fn track_pointer(app: tauri::AppHandle) {
                 .lock()
                 .unwrap()
                 .take()
-                .unwrap_or((cursor.x, cursor.y));
-            let moved = (cursor.x - origin.0).hypot(cursor.y - origin.1) >= 5. * scale;
+                .unwrap_or(raw_cursor);
+            let moved = (raw_cursor.0 - origin.0).hypot(raw_cursor.1 - origin.1) >= 5. * cursor_scale;
             let _=backend.send(json!({"type":"request","id":0,"window":"pet","channel":"drag-end","mode":"send","args":[]}));
             let _=app.emit_to("pet","native-drag-end",json!({"moved":moved,"clientX":(cursor.x-position.x as f64)/scale,"clientY":(cursor.y-position.y as f64)/scale}));
         }

@@ -6,9 +6,9 @@ class FarmSocial{
  }
  sample(now,s,allow,free,rate=1){
   const live=i=>i>=0&&i<5&&s.beds[i]>=0&&i!==s.trip[0];
-  if(!allow||!s.mode){this.event=null;this.nextPair=this.nextVisit=0;return null}
+  if(!allow||!s.mode){this.event=null;this.nextPair=0;return null}
   if(!this.nextPair)this.nextPair=now+rate*(9000+this.random()*7000);
-  if(!this.nextVisit)this.nextVisit=now+rate*(22000+this.random()*12000);
+  if(!this.nextVisit)this.nextVisit=now+rate*(90000+this.random()*60000);
   const e=this.event;
   if(e){
    const age=now-e.start;
@@ -22,7 +22,7 @@ class FarmSocial{
   const visit=now>=this.nextVisit&&free;
   if(!visit&&now<this.nextPair)return null;
   const choices=[0,1,2,3,4].filter(i=>live(i)&&(visit||live(i+1)));
-  if(visit)this.nextVisit=now+rate*(65000+this.random()*45000);
+  if(visit)this.nextVisit=now+rate*(180000+this.random()*120000);
   else this.nextPair=now+rate*(24000+this.random()*18000);
   if(!choices.length)return null;
   // Approach from a gap or the open edge, never from the mailbox or a neighbor.

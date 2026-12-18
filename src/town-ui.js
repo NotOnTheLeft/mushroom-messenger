@@ -8,7 +8,17 @@
   if(field.width!==760*res){field.width=760*res;field.height=300*res}
   c.setTransform(res,0,0,res,0,0)
  };scale();addEventListener('resize',scale);
- new MutationObserver(()=>api.townPanel?.(!panel.hidden)).observe(panel,{attributes:true,attributeFilter:['hidden']});
+ // Reassigning hidden=true also triggers a mutation. Only resize on a real transition.
+ let panelWasOpen=!panel.hidden;
+ new MutationObserver(()=>{
+  const open=!panel.hidden;
+  if(open===panelWasOpen)return;
+  panelWasOpen=open;
+  api.townPanel?.(open);
+  // A garden started from the tray can close the overlay in the same turn.
+  ignore=!open&&!garden.active;
+  api.ignore(ignore);
+ }).observe(panel,{attributes:true,attributeFilter:['hidden']});
  const data=await api.townLoad(),game=new Town(data.town,data.legacy),s=game.s,t=s.trip,b=s.beds,N=Town.names;
  game.base=data.leaves;
  Object.assign(s,Forest.select(s));
@@ -72,7 +82,7 @@
   if(field.hidden)c.clearRect(0,0,760,300);
  }
  layout();
- api.onGardenControl?.(v=>{if(v.type==='mode'||v.type==='start')panel.hidden=true});
+ api.onGardenControl?.(v=>{if(!panel.hidden&&(v.type==='mode'||v.type==='start'))panel.hidden=true});
  api.onState(v=>{if(!saving&&Number.isFinite(v.companion?.leaves))game.base=v.companion.leaves;
  if(v.pose==='waiting'&&Date.now()<noticeAlert)panel.hidden=true});
  api.onAlert(n=>{noticeAlert=Date.now()+4500;panel.hidden=true;if(!n.demo&&n.source==='codex'&&n.kind==='done'&&s.lastLetter!==n.id){s.lastLetter=n.id;t[4]++;save()}});

@@ -5,6 +5,8 @@ mod mac_codex;
 pub mod account;
 pub mod garden;
 pub mod hooks;
+pub mod terminal;
+pub mod opencode;
 pub mod models;
 pub mod service;
 pub mod usage;

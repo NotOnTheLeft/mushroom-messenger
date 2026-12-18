@@ -79,6 +79,17 @@ pub fn run(args: &[String]) -> bool {
             .map(|p| p[1].as_str())
     };
     let source = option("--source").unwrap_or("claude");
+    if source == "terminal" {
+        if let (Some(path),Some(tool),Some(secs),Some(code)) = (
+            option("--connection"), option("--tool"),
+            option("--seconds").and_then(|s|s.parse().ok()),
+            option("--result").and_then(|s| if s=="failed" {Some(-1)} else {s.parse().ok()})
+        ) {
+            let data = crate::core::terminal::event(tool,secs,code);
+            let _ = relay(data.to_string().as_bytes(),Path::new(path),source);
+        }
+        return true;
+    }
     if matches!(source, "claude" | "codex") {
         if let Some(connection) = option("--connection") {
             let (tx, rx) = mpsc::channel();

@@ -23,7 +23,7 @@ test('work mode, dragging and empty beds suppress interaction',()=>{
  }
 });
 test('courier visits only during idle, aborts on harvest or incoming mail',()=>{
- const {f,s}=setup();f.nextPair=Infinity;
+ const {f,s}=setup();f.nextPair=Infinity;f.nextVisit=23000;
  assert.equal(f.sample(24000,s,true,false),null);
  const v=f.sample(25000,s,true,true);assert.ok(v.visit);assert.equal(v.i,3);
  assert.equal(f.sample(26000,s,false,true),null);
@@ -43,8 +43,23 @@ test('visit routes stay on screen, clear tall hats and return home',()=>{
 
 test('full beds leave feet on the open edge, away from the mailbox',()=>{
  for(const mode of [1,2]){
-  const {f,s}=setup(mode);s.beds.fill(2);s.trip[0]=-1;
+  const {f,s}=setup(mode);s.beds.fill(2);s.trip[0]=-1;f.nextVisit=23000;
   const e=f.sample(24000,s,true,true);
   assert.equal(e.i,mode===1?0:4);assert.equal(e.left,mode===1)
+ }
+});
+
+test('courier visits are rare and interruptions do not shorten the cooldown',()=>{
+ for(const rate of [.65,1,1.8])for(const r of [0,.999]){
+  const {s}=setup(), f=new FarmSocial(()=>r);
+  f.sample(1,s,true,true,rate);
+  const first=1+rate*(90000+r*60000);
+  assert.equal(f.nextVisit,first);
+  assert.ok(f.sample(first,s,true,true,rate).visit);
+  const next=first+rate*(180000+r*120000);
+  f.sample(first+1000,s,false,true,rate);
+  f.sample(first+2000,s,true,true,rate);
+  assert.equal(f.nextVisit,next);
+  assert.ok(f.sample(next,s,true,true,rate).visit);
  }
 });
