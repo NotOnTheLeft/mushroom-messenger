@@ -11,7 +11,9 @@ fn usable(path: &Path) -> bool {
 
 fn bundled(app: &Path) -> Option<PathBuf> {
     // Never run the GUI binary or search arbitrary application resources.
-    ["Contents/Resources/codex", "Contents/Resources/codex/bin/codex",
+    ["Contents/Resources/codex-cli/bin/codex",
+     "Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex",
+     "Contents/Resources/codex", "Contents/Resources/codex/bin/codex",
      "Contents/Resources/codex/codex", "Contents/Resources/app.asar.unpacked/codex",
      "Contents/Resources/Codex.app/Contents/Resources/codex",
      "Contents/Helpers/Codex.app/Contents/Resources/codex"]
@@ -29,6 +31,11 @@ pub fn resolve(chosen: &str, candidates: impl IntoIterator<Item=PathBuf>) -> Res
             if let Some(bin)=bundled(path){return Ok(bin)}
         } else if usable(path) {
             return Ok(path.to_owned())
+        } else if path.file_name() == Some(std::ffi::OsStr::new("codex")) && !path.exists() {
+            // A saved app-internal path or Homebrew link can go stale after an update.
+            for app in path.ancestors().filter(|p| bundle(p)) {
+                if let Some(bin) = bundled(app) { return Ok(bin) }
+            }
         } else {
             return Err("所选文件无法运行。请选择 Codex.app、可执行的 codex 文件，或点「自动查找」。".into())
         }
@@ -39,7 +46,7 @@ pub fn resolve(chosen: &str, candidates: impl IntoIterator<Item=PathBuf>) -> Res
             if let Some(bin)=bundled(&p){return Ok(bin)}
         } else if usable(&p){return Ok(p)}
     }
-    let why=if chosen.is_empty(){"未找到可运行的 Codex 程序。"}else{"所选应用内没有可运行的 Codex，其他常用位置也未找到。"};
+    let why=if chosen.is_empty(){"未找到可运行的 Codex 程序。"}else{"所选路径和常用位置都没有找到可运行的 Codex。"};
     Err(format!("{why}请安装 Codex 桌面版或 CLI，登录后点「自动查找」。也可切换到「本机日志」。"))
 }
 
@@ -60,6 +67,32 @@ mod tests {
             fs::set_permissions(p,fs::Permissions::from_mode(0o755)).unwrap();
         }
     }
+    #[test]
+    fn modern_chatgpt_package_and_stale_paths() {
+        let root=fixture("modern");
+        let app=root.join("Applications/ChatGPT.app");
+        let resources=app.join("Contents/Resources");
+        let nested=resources.join("codex-cli/CodexCLI.app/Contents/MacOS/codex");
+        let launcher=resources.join("codex-cli/bin/codex");
+        let old=resources.join("codex");
+        file(&nested);
+        assert_eq!(resolve(app.to_str().unwrap(),[]).unwrap(),nested);
+        assert_eq!(resolve(old.to_str().unwrap(),[]).unwrap(),nested);
+        file(&launcher);
+        assert_eq!(resolve(app.to_str().unwrap(),[]).unwrap(),launcher);
+        assert_eq!(resolve("",[app.clone()]).unwrap(),launcher);
+        let broken=root.join("homebrew/bin/codex");
+        assert_eq!(resolve(broken.to_str().unwrap(),[app.clone()]).unwrap(),launcher);
+        #[cfg(unix)] {
+            use std::os::unix::fs::{PermissionsExt,symlink};
+            fs::set_permissions(&launcher,fs::Permissions::from_mode(0o644)).unwrap();
+            fs::create_dir_all(broken.parent().unwrap()).unwrap();
+            symlink(&old,&broken).unwrap();
+            assert_eq!(resolve(broken.to_str().unwrap(),[app]).unwrap(),nested);
+        }
+        fs::remove_dir_all(root).unwrap()
+    }
+
     #[test]
     fn selected_app_and_direct_cli(){
         let root=fixture("selected");
