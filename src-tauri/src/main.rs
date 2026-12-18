@@ -224,8 +224,12 @@ fn native_effect(app: tauri::AppHandle, message: Value) {
             }
             "position" => {
                 if let Some(w) = win {
-                    let _ =
-                        w.set_position(LogicalPosition::new(number(args, "x"), number(args, "y")));
+                    let pos = LogicalPosition::new(number(args, "x"), number(args, "y"));
+                    #[cfg(target_os = "macos")]
+                    let pos = if w.label() == "pet" {
+                        bound_single_screen(&w, pos)
+                    } else { pos };
+                    let _ = w.set_position(pos);
                 }
             }
             "size" => {
@@ -636,6 +640,20 @@ fn power_state(_: &tauri::Monitor) -> (bool,bool) {
 }
 #[cfg(not(any(windows,target_os="macos")))]
 fn power_state(_: &tauri::Monitor) -> (bool,bool) { (false,false) }
+
+#[cfg(target_os = "macos")]
+fn bound_single_screen(w: &tauri::WebviewWindow, pos: LogicalPosition<f64>) -> LogicalPosition<f64> {
+    let (Ok(monitors), Ok(size)) = (w.available_monitors(), w.outer_size()) else { return pos };
+    let [monitor] = monitors.as_slice() else { return pos };
+    let area = monitor.work_area();
+    let scale = monitor.scale_factor();
+    let left = area.position.x as f64 / scale;
+    let top = area.position.y as f64 / scale;
+    LogicalPosition::new(
+        pos.x.clamp(left, left + area.size.width.saturating_sub(size.width) as f64 / scale),
+        pos.y.clamp(top, top + area.size.height.saturating_sub(size.height) as f64 / scale),
+    )
+}
 
 fn track_pointer(app: tauri::AppHandle) {
     let mut last_bounds=None;

@@ -1,3 +1,5 @@
+#world, #world canvas{-webkit-tap-highlight-color:transparent;-webkit-user-select:none;-webkit-user-drag:none}
+#world #canvas,#world #field{background:transparent;outline:none}
 #world{width:760px;height:300px;transform-origin:0 0;position:relative;font:14px "Microsoft YaHei",sans-serif;color:#553722}
 #field[hidden]{display:none}
 #field,#canvas{position:absolute;top:0;left:0;width:760px;height:300px}
