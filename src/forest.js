@@ -100,7 +100,10 @@ const Forest=(()=>{
    work.draw(g,frame,ms)
   }else{
    if(id>=6){const beat=Math.sin(phase*Math.PI*2*(id===9?5:2));g.rotate(beat*.022);g.translate(0,-Math.abs(beat)*4)}
+   g.save();
+   if(feedback&&window.postNight){g.shadowColor='#a1d5ff93';g.shadowBlur=14;g.shadowOffsetY=-2}
    g.drawImage(frame,-220,-440,440,440);
+   g.restore();
    g.scale(440/512,440/512);g.translate(-256,-512);
    if(feedback)accessory(g,id,current.hat===-2?current.skin:current.hat,feedback.hat);
    if(id===0)eyes(g,frame,feedback?.eyeX||0,feedback?.eyeY||0,blink>.18&&blink<.85)

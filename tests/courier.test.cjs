@@ -9,7 +9,7 @@ test('courier departs once, waits by the right landmark and delivers from that l
   assert.equal(working(900).stage,'walk');
   const waiting=working(3000);
   assert.equal(waiting.stage,'wait');
-  assert.equal(waiting.x,[0,-118,72][mode]);
+  assert.equal(waiting.x,[0,118,72][mode]);
   assert.equal(working(7200).watch,true);
   const arrive=ms=>route.sample(ms,'delivered',mode,'a');
   assert.equal(arrive(8200).x,waiting.x);
@@ -38,7 +38,7 @@ test('two planted landings, directional hops and a stationary work mode',()=>{
  for(const mode of [0,1,2]){
   const route=new CourierMotion(),go=t=>route.sample(t,'working',mode);
   go(0);
-  const dir=mode===1?-1:1;
+  const dir=1;
   for(const [start,step,move,sign] of [[480,560,go,dir],[2500,525,t=>route.sample(t,'delivered',mode,'letter'),-dir]]){
    if(start===2500){go(1700);move(2000)}
    for(let i=0;i<2;i++){
@@ -47,7 +47,7 @@ test('two planted landings, directional hops and a stationary work mode',()=>{
     if(!mode){assert.equal(Math.abs(air.x),0);assert.equal(air.y,0);continue}
     assert.ok(bend.squash<1&&air.y<0&&land.y===0);
     assert.ok((air.x-a.x)*sign>0&&(land.x-air.x)*sign>0&&air.angle*sign>0);
-    assert.equal(air.flip,mode===2)
+    assert.equal(air.flip,true)
    }
   }
  }
@@ -81,11 +81,11 @@ test('turn, empty-handed profile, back view and return profile track both destin
   const route=new CourierMotion();
   for(const [t,id] of [[0,14],[550,18],[760,19],[980,20],[1700,21],[3000,18],[3400,0]]){
    const v=route.sample(t,'working',mode);assert.equal(v.sprite,id);
-   if(id>=18)assert.equal(v.flip,mode===2)
+   if(id>=18)assert.equal(v.flip,true)
   }
   for(const [t,id] of [[4000,21],[4300,18],[4530,23],[4760,22],[5600,2],[6500,5]]){
    const v=route.sample(t,'delivered',mode,'reply');assert.equal(v.sprite,id);
-   if(id>=18)assert.equal(v.flip,mode===2)
+   if(id>=18)assert.equal(v.flip,true)
   }
  }
 });

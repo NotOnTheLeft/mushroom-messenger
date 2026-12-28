@@ -1,2 +1,92 @@
 .usage-toolbar{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin-bottom:15px}.usage-toolbar label{font-size:13px;color:#8e917c}.usage-toolbar button{font-size:12px;padding:7px 11px}.usage-toolbar select,.usage-chart-header select{font:inherit;font-size:12px;padding:7px;border:1px solid #ddd9ca;border-radius:8px;background:#fffdf8;color:#6d7e62}.usage-status{font-size:12px;color:#a19a85;margin-bottom:16px;min-height:20px}.usage-cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:20px}.usage-cards article{background:#fffdf8;border:1px solid #e2dfd1;border-radius:13px;padding:15px 12px;min-width:0}.usage-cards small{display:block;color:#999781;font-size:12px}.usage-cards strong{display:block;font-size:25px;font-weight:650;color:#526d46;margin:7px 0;overflow-wrap:anywhere}.usage-cards article:first-child{background:#e9eee1;border-color:#cfd9c2}.usage-cards span{color:#a09b84;font-size:10px;display:block}.usage-coverage{padding:12px 14px;margin-bottom:20px;border-radius:10px;background:#f6ecd8;color:#a38b5a;font-size:12px;line-height:1.8}.usage-chart-header{display:flex;align-items:center;justify-content:space-between;gap:15px}.usage-chart{margin:12px 0 20px;min-height:145px}.usage-chart svg{display:block;width:100%;height:auto}.usage-table-scroll{overflow-x:auto;max-height:425px;overflow-y:auto}.usage-table{border-collapse:collapse;width:100%;min-width:720px;font-size:12px;white-space:nowrap;font-variant-numeric:tabular-nums}.usage-table th{text-align:right;color:#a6a08a;font-weight:500;padding:10px 8px;border-bottom:1px solid #e7e1d2;position:sticky;top:0;background:#fffdf8}.usage-table th:first-child,.usage-table td:first-child{text-align:left}.usage-table td{text-align:right;padding:11px 8px;border-bottom:1px solid #f0ebdf;color:#7c846f}.usage-table td:nth-child(2){color:#536c46;font-weight:650}.usage-date{padding:0;background:transparent;border:0;font-size:12px;text-decoration:underline;text-underline-offset:3px}.usage-model-row{display:grid;grid-template-columns:1fr auto;gap:4px;padding:12px 0;border-bottom:1px solid #eee8da;font-size:13px}.usage-model-row small{grid-column:1/-1;color:#a29b84;font-size:11px}.usage-model-row span{color:#7e8b6d}#usageEmpty{font-size:13px;color:#a39980;margin-top:16px}@media(max-width:800px){.usage-cards{grid-template-columns:repeat(2,minmax(0,1fr))}.usage-cards strong{font-size:23px}}
 .usage-scope{display:flex;gap:7px;flex-wrap:wrap;margin-bottom:9px}.usage-scope button{font-size:13px;background:transparent}.usage-scope button.active{background:#e5ecd9;border-color:#b8c9a5;color:#46623d;font-weight:600}.usage-scope-note{font-size:12px;color:#959580;line-height:1.7;margin-bottom:16px}.usage-table.account-table{min-width:0}.usage-chart>p{font-size:13px;color:#a19a85;padding:40px 0;text-align:center}
+
+.usage-chart-controls{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px}
+#usageSessions{margin-top:16px}
+#usageSessions summary{cursor:pointer;color:#526d46;font-size:13px}
+#usageSessionRows{max-height:320px;overflow:auto}
+.usage-model-row strong{overflow-wrap:anywhere;min-width:0}
+
+#usageCacheSummary{padding-block:12px}
+.usage-cache-heading,.usage-cache-footer{display:flex;align-items:baseline;justify-content:space-between;gap:6px 16px;flex-wrap:wrap}
+.usage-cache-heading h2{margin:0}
+.usage-cache-bar{display:flex;height:6px;border-radius:8px;background:#b68149;overflow:hidden;margin:8px 0}
+.usage-pricing-details{margin:0}
+.usage-pricing-details[open]{flex-basis:100%;border-top:1px solid #e7e1d2;padding-top:7px}
+.usage-pricing-details summary{cursor:pointer;color:#526d46;font-size:12px}
+.usage-cache-bar span{background:#658553}
+.usage-cache-bar.unavailable{background:#e7e1d2}
+.usage-cache-legend{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:12px;color:#585e4e}
+.usage-cache-legend i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px}
+.usage-cache-hit{background:#658553}
+.usage-cache-miss{background:#b68149}
+.usage-cache-legend strong{font-variant-numeric:tabular-nums}
+.usage-scan-meter{display:block;margin:10px 0 0;width:100%;height:8px;accent-color:#658553}
+.app-about{margin:12px 0 0;display:grid;gap:8px;font-size:13px}
+.app-about div{display:grid;grid-template-columns:5em minmax(0,1fr);gap:8px}
+.app-about dd{margin:0;overflow-wrap:anywhere;user-select:text}
+
+.usage-api-summary{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 8px;font-size:13px}
+.usage-api-summary strong,.usage-api-model-cost{color:#46623d;font-variant-numeric:tabular-nums}
+.usage-api-note{font-size:12px;line-height:1.6;color:#706d5e;margin:6px 0 0}
+.usage-api-note a{color:#46623d;text-decoration:underline}
+.usage-model-row .usage-api-model-cost{color:#46623d;font-weight:600}
+
+.usage-pricing-controls,.usage-table-options{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.usage-pricing-controls{margin-top:8px;font-size:12px;color:#706d5e}
+.usage-pricing-controls button,.usage-table-options button{font-size:12px;padding:4px 8px}
+.usage-table-options{justify-content:space-between;margin-bottom:6px}
+.usage-range-summary{display:flex;gap:6px 16px;flex-wrap:wrap;font-size:12px;color:#706d5e}
+.usage-range-summary strong,.usage-table td.usage-day-cost{color:#496449;font-variant-numeric:tabular-nums}
+.usage-table:not(.account-table){min-width:430px}
+.usage-table.details-table:not(.account-table){min-width:690px}
+.usage-table:not(.account-table) :is(th,td){padding-inline:6px}
+.usage-table:not(.account-table) tbody td:first-child{position:sticky;left:0;background:#fffdf8}
+.usage-table:not(.account-table) thead th:first-child{left:0;z-index:3}
+.usage-table.details-table th:is(:nth-child(5),:nth-child(8)){border-left:1px solid #e7e1d2}
+.usage-table td.usage-no-record{text-align:center;color:#777261;font-weight:400}
+.usage-table td.usage-rate{color:#496449}
+
+.usage-table-actions{display:flex;gap:6px;flex-wrap:wrap}
+.usage-table thead th{background:#f5eedf;z-index:2}
+.usage-table tfoot :is(th,td){position:sticky;top:auto;bottom:0;z-index:2;background:#ecedde;color:#35583b;font-weight:650;box-shadow:inset 0 1px #d9dbcb}
+.usage-table tfoot th{left:0;z-index:3;text-align:left}
+.usage-table td.usage-grouped small{display:block;margin-top:2px;font-size:11px;color:#746c59}
+
+.usage-chart{position:relative}
+.usage-chart-grid,.usage-chart-baseline{stroke:#e9e2d2}
+.usage-chart-baseline{stroke:#d3c8ad}
+.usage-chart-tick{fill:#746953;font-size:11px}
+.usage-chart-bar{fill:#8aa376}
+.usage-chart-point.today .usage-chart-bar{fill:#b78251}
+.usage-chart-point.missing .usage-chart-bar{fill:#d6ccb9}
+.usage-chart-point.selected .usage-chart-bar{fill:#47714e}
+.usage-chart-point:hover .usage-chart-bar,.usage-chart-point:focus .usage-chart-bar{stroke:#44604a;stroke-width:1.5px}
+.usage-chart-point:focus{outline:none}
+.usage-chart-point[role=button]{cursor:pointer}
+.usage-chart-hit{fill:transparent}
+.usage-chart-tooltip{position:absolute;z-index:4;pointer-events:none;max-width:100%;padding:6px 9px;background:#fffdf7;color:#473a2c;border:1px solid #d8c8aa;border-radius:7px;box-shadow:0 2px 7px #49322224;font-size:12px}
+.usage-chart-tooltip span{display:block;font-variant-numeric:tabular-nums}
+
+.usage-topbar,.usage-top-actions{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.usage-topbar{margin-bottom:12px}
+.usage-topbar .usage-scope{margin:0}
+.usage-top-actions small{font-size:11px;color:#746953;font-variant-numeric:tabular-nums}
+.usage-top-actions button{padding:6px 12px;font-size:12px}
+.usage-today-values,.usage-cache-meter{display:flex;align-items:baseline;gap:6px 14px;flex-wrap:wrap}
+.usage-cache-meter{margin-top:6px;align-items:center;font-size:12px;color:#585e4e}
+.usage-cache-meter .usage-cache-bar{flex:1;min-width:64px;margin:0}
+#usageCacheSummary .usage-pricing-details{margin-top:8px}
+#usageCacheSummary .usage-cache-legend{margin-top:6px}
+.usage-disclosure{font-size:13px}
+.usage-disclosure>summary{cursor:pointer;color:#506a43;font-weight:600}
+.usage-daily-details{border-top:1px solid #e7e1d2;padding-top:9px}
+.usage-daily-details>summary .usage-range-summary{display:inline-flex;margin-left:8px;font-weight:400}
+.usage-daily-details .usage-table-options{justify-content:flex-end;margin-top:8px}
+.usage-data-settings{margin:0 0 18px;padding:0 2px}
+.usage-data-settings .usage-scope-note{margin:10px 0}
+.usage-data-settings .usage-coverage{margin:8px 0}
+.usage-data-settings .footnote{margin:7px 0}
+.usage-day-selection{padding:10px 0;margin:0 0 10px;border-top:1px solid #e7e1d2;max-height:360px;overflow:auto}
+.usage-day-selection h3{font-size:14px;margin:0}
+.usage-day-selection button{font-size:12px;padding:4px 9px}

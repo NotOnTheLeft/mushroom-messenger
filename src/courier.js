@@ -44,7 +44,7 @@ class CourierMotion{
   if(phase!==this.phase||this.mode!==mode||(this.id!==id&&(phase!=='waiting'||id!=null))){
    this.at=ms;this.from=this.x;this.fromSize=this.size;this.phase=phase;this.mode=mode;this.id=id;
   }
-  const t=Math.max(0,ms-this.at),side=mode===1?-1:1;
+  const t=Math.max(0,ms-this.at),side=1;
   const v={sprite:0,x:0,y:0,angle:0,size:1,flip:false,squash:1,stage:'home',text:'',t};
   if(phase==='working'){
    const f=ease((t-480)/1120),target=side*[0,118,72][mode];
@@ -128,8 +128,8 @@ function courierDetail(g,v){
 }
 function courierFlight(g,v,mode,zoom,preview=false){
  if(v.flight==null)return;
- const u=v.flight,srcX=preview?52:[169,-56,614][mode],srcY=[495,441,389][mode];
- const hand=260+v.x+(mode===0?0:mode===1?-73:73)*v.size*zoom;
+ const u=v.flight,srcX=preview?52:[169,576,614][mode],srcY=[495,441,389][mode];
+ const hand=260+v.x+(mode===0?0:73)*v.size*zoom;
  const x=srcX*(1-u)+hand*u,y=srcY*(1-u)+(580-145*v.size*zoom)*u-Math.sin(u*Math.PI)*32;
  g.save();g.globalAlpha=1-u**4;g.shadowColor='#ffcb45';g.shadowBlur=19;
  drawParcel(g,x,y,(u-.5)*.7);

@@ -40,7 +40,7 @@
    const message=s.phase==='rainbow'?(s.rainbowReady?'彩虹来啦！点一下，让我滑下来':'小雨停啦，等一道彩虹慢慢展开'):s.phase==='slide'?'出发！把好心情送给你！':s.phase==='wave'?'谢谢你，今天也要开心呀！':s.phase==='drink'?'接一口小雨，甜甜的～':s.umbrella&&s.phase==='rain'?'够啦，要长成大蘑菇啦！':s.phase==='rain'?'把邮包藏好，接住你的小雨滴':'移到帽子上方按住洒水 · 双击结束';
    if(m.inputSource!=='phone'||['drink','rainbow','slide','wave'].includes(s.phase))SpeechBubble.draw(g,{text:message,opacity:s.outro});
   }
-  controls(g,visible){if(!visible&&!this.motion.active)return;g.save();g.fillStyle=this.motion.active?'#e4eedc':'#fbf6e7';g.strokeStyle='#aebc99';g.lineWidth=2;g.beginPath();g.arc(65,548,32,0,Math.PI*2);g.fill();g.stroke();drop(g,65,547,11);if(this.motion.active){g.beginPath();g.arc(457,548,29,0,Math.PI*2);g.fillStyle='#fff7e9';g.fill();g.stroke();g.font='30px sans-serif';g.fillStyle='#9a927c';g.textAlign='center';g.fillText('×',457,558);}g.restore();}
+  controls(g,visible){if(!visible&&!this.motion.active)return;g.save();PostArt.prop(g,false,this.motion.active);if(this.motion.active){g.beginPath();g.arc(457,548,29,0,Math.PI*2);g.fillStyle='#fff7e9';g.fill();g.strokeStyle='#aebc99';g.lineWidth=2;g.stroke();g.font='30px sans-serif';g.fillStyle='#9a927c';g.textAlign='center';g.fillText('×',457,558);}g.restore();}
  }
  root.GardenArt=GardenArt;
 })(typeof window==='object'?window:globalThis);

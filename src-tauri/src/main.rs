@@ -374,6 +374,36 @@ async fn messenger_request(
     if !["pet", "inbox"].contains(&label.as_str()) || !["invoke", "send"].contains(&mode.as_str()) {
         return Err("无效的请求来源".into());
     }
+    if channel == "usage-pricing" {
+        if label != "inbox" || mode != "invoke" {
+            return Err("无效的请求来源".into());
+        }
+        let url = match args.first().and_then(Value::as_str) {
+            Some("docs") => "https://developers.openai.com/api/docs/pricing.md?latest-pricing=standard&latest-pricing-expanded=true",
+            Some("public") => "https://openai.com/business/pricing/",
+            _ => return Err("无效的价目来源".into()),
+        };
+        return tauri::async_runtime::spawn_blocking(move || {
+            #[cfg(windows)]
+            let mut command = {
+                use std::os::windows::process::CommandExt;
+                let system = std::env::var_os("SystemRoot").ok_or("找不到 Windows 系统目录")?;
+                let mut curl = std::process::Command::new(PathBuf::from(system).join("System32/curl.exe"));
+                curl.creation_flags(0x08000000);
+                curl
+            };
+            #[cfg(not(windows))]
+            let mut command = std::process::Command::new("/usr/bin/curl");
+            let output = command.args([
+                "-q", "--fail", "--silent", "--proto", "=https", "--max-time", "12",
+                "--max-filesize", "3000000", "--", url,
+            ]).output().map_err(|_| "无法连接官方价目")?;
+            if !output.status.success() || output.stdout.len() > 3_000_000 {
+                return Err("无法读取官方价目".into());
+            }
+            String::from_utf8(output.stdout).map(Value::String).map_err(|_| "价目格式无效".into())
+        }).await.map_err(|_| "价目同步失败".to_owned())?;
+    }
     if channel == "drag-start" && label == "pet" {
         state.dragging.store(true, Ordering::Relaxed);
         if let Ok(p) = window.cursor_position() {

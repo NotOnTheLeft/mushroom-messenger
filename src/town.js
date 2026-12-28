@@ -216,7 +216,7 @@ Town.rareHarvest=(g,k,x,u)=>{
  }
  g.restore()
 };
-Town.drawBed=(ctx,atlas,s,i,x,base,sec,night,lift=0,burst=2)=>{
+Town.drawBed=(ctx,atlas,s,i,x,base,sec,night,lift=0,burst=2,sleep=0)=>{
  const k=s.beds[i],trip=s.trip,shiny=!!(trip[2]>>i&1);
  ctx.save();
  function mark(text,px,py,size){
@@ -229,6 +229,18 @@ Town.drawBed=(ctx,atlas,s,i,x,base,sec,night,lift=0,burst=2)=>{
  }else{
   const size=s.stats[5]===i?73:Town.isRare(k)?55:49;
   Town.drawSpecies(ctx,atlas,k,x,base-lift,size,sec,night||shiny,burst);
+  // Eyelids use the atlas coordinates for mint and blueberry. Other sleepy caps already have closed eyes.
+  if(sleep>.3&&(k===1||k===3)&&atlas.naturalWidth){
+   const [sx,sy,sw,sh]=Town.frames[k],scale=size/Math.max(sw,sh);
+   ctx.save();ctx.translate(x,base-lift);ctx.scale(scale,scale);
+   ctx.translate(-sx-sw/2,-sy-sh);ctx.globalAlpha*=Math.min(1,(sleep-.3)*4);
+   for(const eye of k===1?[410,457]:[934,986]){
+    ctx.fillStyle='#ffe3b6';ctx.beginPath();ctx.ellipse(eye,225,10,10,0,0,Math.PI*2);ctx.fill();
+    ctx.beginPath();ctx.moveTo(eye-8,224);ctx.quadraticCurveTo(eye,233,eye+8,224);
+    ctx.strokeStyle='#653517';ctx.lineWidth=4.5;ctx.lineCap='round';ctx.stroke()
+   }
+   ctx.restore()
+  }
   if(trip[0]===i)mark('🎒',x+size*.28,base-lift-size*.65,16);
   if(shiny)mark('✨',x-size*.33,base-lift-size*.38,15)
  }

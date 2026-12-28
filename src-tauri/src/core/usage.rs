@@ -121,8 +121,13 @@ pub fn consume(state: &mut Value, event: &Value) {
         state["turn"].clone()
     };
     let key = digest(&json!([origin, at, total, usage]).to_string());
-    let record =
-        json!({"key":key,"at":at,"usage":usage,"model":state["model"],"session":state["session"]});
+    let cache_known = !info["last_token_usage"]["cached_input_tokens"].is_null()
+        && !info["last_token_usage"]["input_tokens"].is_null()
+        && n(&usage, "cached_input_tokens") <= n(&usage, "input_tokens");
+    let record = json!({
+        "key":key,"at":at,"usage":usage,"model":state["model"],
+        "session":state["session"],"cacheKnown":cache_known
+    });
     state["records"].as_array_mut().unwrap().push(record);
 }
 pub fn parse_time(v: &str) -> Option<i64> {
@@ -150,16 +155,20 @@ pub fn default_zone() -> String {
 fn zero() -> Value {
     json!({"input":0,"cached":0,"cacheWrite":0,"output":0,"reasoning":0,"total":0,"records":0})
 }
-fn add(v: &mut Value, raw: &Value) {
+fn add(v: &mut Value, record: &Value) {
+    let raw = &record["usage"];
     for (out, inp) in KEYS.iter().zip(FIELDS.iter()) {
         v[*out] = json!(n(v, out) + n(raw, inp));
     }
     v["records"] = json!(n(v, "records") + 1);
+    if !b(record, "cacheKnown") {
+        v["cacheMissingRecords"] = json!(n(v, "cacheMissingRecords") + 1);
+    }
 }
 pub fn aggregate(files: &[&Value], tz: &str, at: i64) -> Result<Value, String> {
     let today_date = day(at, tz)?;
     let mut days: BTreeMap<String, Value> = BTreeMap::new();
-    let mut sessions: HashMap<String, HashSet<String>> = HashMap::new();
+    let mut sessions: HashMap<String, Map<String, Value>> = HashMap::new();
     let mut models: HashMap<String, serde_json::Map<String, Value>> = HashMap::new();
     let mut seen = HashSet::new();
     let mut coverage = json!({"files":files.len(),"duplicates":0,"partialFiles":0,"historyBaseFiles":0,"resets":0,"gaps":0,"invalid":0});
@@ -187,22 +196,32 @@ pub fn aggregate(files: &[&Value], tz: &str, at: i64) -> Result<Value, String> {
             let entry = days
                 .entry(date.clone())
                 .or_insert_with(|| merge(zero(), &json!({"date":date})));
-            add(entry, &record["usage"]);
-            sessions
+            add(entry, record);
+            let session = sessions
                 .entry(date.clone())
                 .or_default()
-                .insert(text(&record["session"]));
+                .entry(text(&record["session"]))
+                .or_insert_with(|| merge(zero(), &json!({"id":record["session"]})));
+            add(session, record);
             let model = models
                 .entry(date)
                 .or_default()
                 .entry(s(record, "model").to_string())
                 .or_insert_with(|| merge(zero(), &json!({"name":record["model"]})));
-            add(model, &record["usage"]);
+            add(model, record);
         }
     }
     let mut result = Vec::new();
     for (date, mut value) in days.into_iter().rev() {
-        value["sessionCount"] = json!(sessions.get(&date).map(HashSet::len).unwrap_or(0));
+        let mut session_list: Vec<_> = sessions
+            .remove(&date)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|(_, session)| session)
+            .collect();
+        session_list.sort_by(|a, b| n(b, "total").cmp(&n(a, "total")).then_with(|| s(a, "id").cmp(s(b, "id"))));
+        value["sessionCount"] = json!(session_list.len());
+        value["sessions"] = json!(session_list);
         let mut list: Vec<_> = models
             .remove(&date)
             .unwrap_or_default()
@@ -273,6 +292,7 @@ pub fn scan(
     force: bool,
     at: i64,
     memory: &mut Option<Value>,
+    mut progress: impl FnMut(usize, usize, usize),
 ) -> Result<Value, String> {
     let started = std::time::Instant::now();
     let root = std::path::absolute(root).map_err(|e| e.to_string())?;
@@ -281,9 +301,9 @@ pub fn scan(
         .take()
         .or_else(|| read(cache_file))
         .filter(|v| {
-            n(v, "version") == 1 && s(v, "root") == root_string && v["files"].is_object() && !force
+            n(v, "version") == 2 && s(v, "root") == root_string && v["files"].is_object() && !force
         })
-        .unwrap_or_else(|| json!({"version":1,"root":root_string,"files":{}}));
+        .unwrap_or_else(|| json!({"version":2,"root":root_string,"files":{}}));
     let names = files_under(&root)?;
     let present: HashSet<_> = names
         .iter()
@@ -291,7 +311,9 @@ pub fn scan(
         .collect();
     let mut changed = 0;
     let mut errors = Vec::new();
-    for file in &names {
+    let mut last_progress = std::time::Instant::now();
+    progress(0, names.len(), 0);
+    for (index, file) in names.iter().enumerate() {
         let name = file.to_string_lossy().to_string();
         let result = (|| -> Result<(), String> {
             let stat = fs::metadata(file).map_err(|e| e.to_string())?;
@@ -307,7 +329,7 @@ pub fn scan(
             let mtime_ns = modified
                 .map(|d| d.as_nanos().to_string())
                 .unwrap_or_default();
-            let old = cache["files"].get(&name).cloned();
+            let old = cache["files"].get(&name);
             if old
                 .as_ref()
                 .map(|v| {
@@ -347,7 +369,7 @@ pub fn scan(
             let mut entry = if reset {
                 json!({"offset":0,"state":new_state(&file.file_name().unwrap_or_default().to_string_lossy()),"header":hash})
             } else {
-                old.unwrap()
+                old.cloned().unwrap()
             };
             let mut offset = entry["offset"].as_u64().unwrap_or(0);
             input
@@ -391,6 +413,11 @@ pub fn scan(
                 json!({"file":file.file_name().unwrap_or_default().to_string_lossy(),"message":e}),
             );
         }
+        let checked = index + 1;
+        if checked == names.len() || last_progress.elapsed().as_millis() >= 250 {
+            progress(checked, names.len(), changed);
+            last_progress = std::time::Instant::now();
+        }
     }
     let before = cache["files"].as_object().unwrap().len();
     cache["files"]
@@ -412,7 +439,7 @@ pub fn scan(
     *memory = Some(cache);
     Ok(merge(
         data,
-        &json!({"root":root_string,"scannedAt":at,"scanMs":started.elapsed().as_millis(),"changedFiles":changed,"errors":errors,"status":if names.is_empty(){"empty"}else{"ready"}}),
+        &json!({"root":root_string,"scannedAt":now(),"scanMs":started.elapsed().as_millis(),"changedFiles":changed,"errors":errors,"status":if names.is_empty(){"empty"}else{"ready"}}),
     ))
 }
 pub fn normalize_account(raw: &Value, account: &Value, at: i64, tz: &str) -> Result<Value, String> {

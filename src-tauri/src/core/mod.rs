@@ -1,3 +1,4 @@
+mod recovery;
 pub mod pulses;
 pub mod portable;
 #[cfg(target_os="macos")]
@@ -73,6 +74,7 @@ pub fn fixture(input: Value) -> Value {
             b(&input, "force"),
             input["now"].as_i64().unwrap_or_else(now),
             &mut None,
+            |_, _, _| {},
         )
         .unwrap_or_else(|e| json!({"error":e}));
     }

@@ -16,6 +16,10 @@ header{margin-bottom:19px}h1{margin:2px 0;font-size:26px;letter-spacing:.02em}.e
 .stats b,.project,.usage-cards strong{color:#405f3b}.stats .amber{background:#c57833}
 button,select,.toggle select,.usage-toolbar select,.usage-chart-header select{border-color:#ded0b3;color:#62472e;background:#fffcf3;border-radius:10px}
 button:hover{background:#f2ebd9;border-color:#bba485}
+#recoveryNotice{overflow-wrap:anywhere;background:#fff0d1}
+#checkResult p{margin:8px 0 0;font-size:13px;color:#65533e}
+#checkResult strong{display:inline-block;min-width:110px;color:#42613a}
+#checkResult .attention strong{color:#a25123}
 button:disabled{cursor:default}.quiet{font-size:12px}
 .filters{margin-bottom:14px}.filters button{color:#82745f;font-size:14px}.filters button.selected{color:#365b36;font-weight:bold;border-color:#507a41}
 .letter,.setting-card,.session-row,.usage-cards article{border-color:var(--line);box-shadow:0 2px 0 #76511e07;background:var(--paper)}
@@ -62,7 +66,7 @@ button:disabled{cursor:default}.quiet{font-size:12px}
 .usage-table{min-width:0;font-size:12px}.usage-table th,.usage-table td{padding:9px 4px}.usage-table td:nth-child(2){color:#35583b}
 .usage-table th{background:#f5eedf;color:#725b3a}
 .usage-table-scroll{scrollbar-width:thin}.usage-date{background:none}
-@media(max-width:850px){main{padding:20px}.usage-cards{grid-template-columns:repeat(2,minmax(0,1fr))}.usage-table:not(.account-table){min-width:630px}.query-steps li{font-size:11px}.stats{gap:11px}.usage-toolbar{gap:6px}.usage-toolbar button{padding:7px 8px}.brand strong{font-size:16px}.mini-mushroom{width:44px;height:44px}.nav button{padding:9px 10px}.nav button span{gap:6px}}
+@media(max-width:850px){main{padding:20px}.usage-cards{grid-template-columns:repeat(2,minmax(0,1fr))}.query-steps li{font-size:11px}.stats{gap:11px}.usage-toolbar{gap:6px}.usage-toolbar button{padding:7px 8px}.brand strong{font-size:16px}.mini-mushroom{width:44px;height:44px}.nav button{padding:9px 10px}.nav button span{gap:6px}}
 @media(prefers-reduced-motion:reduce){.query-icon,.query-steps .current:before,.pending .usage-cards strong{animation:none!important}}
 .body.short{max-height:5.25em;display:block;overflow:hidden}
 .body.short:has(table){max-height:3.5em}

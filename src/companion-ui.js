@@ -2,6 +2,20 @@
  const el=(tag,text)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;return n;};
  const say=(id,text)=>$(id).textContent=text;
  async function run(fn,target='companionStatus'){try{const r=await fn();say(target,r?.canceled?'已取消。':'已更新。');if(r?.letters&&window.render)window.render(r);return r;}catch(e){say(target,e.message);}}
+ let clockTimer,historyKey='';
+ function clock(){
+  clearTimeout(clockTimer);
+  const f=current?.companion?.focus;
+  if(!f||document.hidden||$('companionView').hidden)return;
+  const ticking=['running','break'].includes(f.phase);
+  const ms=f.phase==='idle'?Number($('focusMinutes').value)*60000:
+   ticking&&f.endAt?Math.max(0,f.endAt-Date.now()):f.remaining;
+  const seconds=Math.ceil(ms/1000);
+  say('focusClock',Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0'));
+  if(ticking&&ms>0)clockTimer=setTimeout(clock,(ms%1000||1000)+10);
+ }
+ document.addEventListener('visibilitychange',clock);
+ $('focusMinutes').addEventListener('input',clock);
  function render(s){if(!s)return;current=s;const p=s.preferences||{},c=s.companion;
   for(const id of ['saveSummaries','redactSecrets','hideProjects','groupLetters','waitingPriority','quietEnabled','urgentBypass'])$(id).checked=p[id]===true;
   for(const id of ['quietStart','quietEnd','retentionDays'])if(document.activeElement!==$(id))$(id).value=String(p[id]??(id==='retentionDays'?0:id==='quietStart'?'23:00':'08:00'));
@@ -13,10 +27,15 @@
    $('studioCanvas').style.width=260*p.scale+'px';$('studioCanvas').style.height=300*p.scale+'px'
   }
   const f=c.focus;if(!initialized){$('focusMinutes').value=f.minutes;$('breakMinutes').value=f.breakMinutes;initialized=true;}
-  const seconds=f.phase==='idle'?Number($('focusMinutes').value)*60:Math.ceil(f.remaining/1000);say('focusClock',Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0'));
+  clock();
   say('focusStatus',({idle:'准备好就开始。',running:'蘑菇正在陪你专注。真实任务提醒仍会优先展示。',paused:'已经暂停，想继续时再回来。',complete:'这一轮完成啦，伸个懒腰，喝口水吧。',break:'休息一下，不急着开始下一轮。'})[f.phase]);
   $('focusStart').disabled=['running','paused','break'].includes(f.phase);$('focusPause').disabled=f.phase!=='running';$('focusResume').disabled=f.phase!=='paused';$('focusBreak').disabled=f.phase!=='complete';$('focusStop').disabled=f.phase==='idle';say('focusToday','今天已完成 '+c.todayMinutes+' 分钟专注 · 累计 '+c.history.length+' 轮');
-  $('focusHistory').replaceChildren(...c.history.slice(0,10).map(h=>el('p',h.date+' · '+h.minutes+' 分钟')));say('leafBalance',c.leaves+' 颗');
+  const history=c.history.slice(0,10),nextKey=JSON.stringify(history);
+  if(nextKey!==historyKey){
+   historyKey=nextKey;
+   $('focusHistory').replaceChildren(...history.map(h=>el('p',h.date+' · '+h.minutes+' 分钟')));
+  }
+  say('leafBalance',c.leaves+' 颗');
   const work=c.town?.mode===0;
   $('plantPanel').hidden=!work;
   document.querySelector('[data-touch="care"]').hidden=!work||!c.preferences.persistentGarden;
@@ -43,5 +62,5 @@
  $('persistentGarden').onchange=e=>run(()=>window.messenger.companionOptions({persistentGarden:e.target.checked}));$('actionFrequency').onchange=e=>run(()=>window.messenger.companionOptions({actionFrequency:e.target.value}),'studioStatus');
  $('codexInstall').onclick=async()=>{$('codexInstall').disabled=true;try{const r=await window.messenger.codexInstall();say('codexHookMessage','配置已写入'+(r.backup?'并备份原文件':'')+'。请在 Codex 的 /hooks 或 Settings → Hooks 审核并信任，再发送下一条消息。');}catch(e){say('codexHookMessage',e.message);}finally{$('codexInstall').disabled=false;}};
  $('codexUninstall').onclick=()=>run(()=>window.messenger.codexUninstall(),'codexHookMessage');
- window.CompanionUI={render,current:()=>current};window.messenger.snapshot().then(render);
+ window.CompanionUI={render,clock,current:()=>current};window.messenger.snapshot().then(render);
 })();

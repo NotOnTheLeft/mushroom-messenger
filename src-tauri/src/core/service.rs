@@ -71,6 +71,8 @@ pub struct Service {
     usage_settings: Value,
     usage_value: Value,
     scanner: Arc<std::sync::Mutex<Option<Value>>>,
+    usage_active: bool,
+    recovery: Vec<String>,
     usage_busy: bool,
     usage_queued: bool,
     usage_force: bool,
@@ -95,6 +97,7 @@ pub struct Service {
 impl Service {
     fn new(profile: PathBuf, tx: mpsc::Sender<Value>) -> Result<Self, String> {
         let at = now();
+        let recovery = super::recovery::prepare(&profile)?;
         let mut post = Postbox::new(Some(profile.join("postbox.json")), at);
         if cfg!(windows) && b(&post.data["preferences"], "notifications") {
             post.prefs(&json!({"notifications":false}), at)?;
@@ -164,6 +167,8 @@ impl Service {
             usage_settings,
             usage_value: Value::Null,
             scanner: Arc::new(std::sync::Mutex::new(None)),
+            usage_active: false,
+            recovery,
             usage_busy: false,
             usage_queued: false,
             usage_force: false,
@@ -217,7 +222,7 @@ impl Service {
     fn snapshot(&self) -> Value {
         merge(
             self.mail_view(),
-            &json!({"meeting":self.meeting,"autoQuiet":self.auto_quiet,"backupDay":self.backup_day,"systemNotificationsAvailable":!cfg!(windows),"navigation":self.navigation,"companion":self.companion.snapshot(now()),"privacy":{"dataDirectory":self.profile,"phoneEnabled":self.garden.snapshot()["enabled"],"phoneConnected":self.garden.connected()},"opencodeHooks":super::opencode::status(self.opencode_last),"codexHooks":hooks::status(&self.codex_file(),true),"hooks":hooks::status(&self.claude,false),"platform":platform(),"version":env!("CARGO_PKG_VERSION")}),
+            &json!({"recovery":self.recovery,"meeting":self.meeting,"autoQuiet":self.auto_quiet,"backupDay":self.backup_day,"systemNotificationsAvailable":!cfg!(windows),"navigation":self.navigation,"companion":self.companion.snapshot(now()),"privacy":{"dataDirectory":self.profile,"phoneEnabled":self.garden.snapshot()["enabled"],"phoneConnected":self.garden.connected()},"opencodeHooks":super::opencode::status(self.opencode_last),"codexHooks":hooks::status(&self.codex_file(),true),"hooks":hooks::status(&self.claude,false),"platform":platform(),"version":env!("CARGO_PKG_VERSION"),"buildId":env!("MUSHROOM_BUILD_ID"),"executablePath":std::env::current_exe().ok().map(|path| dunce::simplified(&path).to_string_lossy().into_owned())}),
         )
     }
     fn menu(&self) -> Value {
@@ -389,8 +394,6 @@ impl Service {
         let existed = self.inbox;
         self.inbox = true;
         self.inbox_visible = true;
-        self.watch();
-        self.refresh(false);
         if existed {
             effect("show", json!({"focus":true}), "inbox");
             effect("focus", json!({}), "inbox");
@@ -457,7 +460,8 @@ impl Service {
     fn watch(&mut self) {
         use notify::Watcher;
         self.watcher = None;
-        if !self.inbox {
+        self.dirty = None;
+        if !self.usage_active || !self.inbox || s(&self.usage_settings,"mode") != "device" {
             return;
         }
         let tx = self.tx.clone();
@@ -493,7 +497,7 @@ impl Service {
         self.broadcast();
     }
     fn local_today(&mut self){
-        if !self.inbox_visible||self.local_busy||self.usage_busy||s(&self.usage_value,"mode")!="account"||
+        if !self.usage_active||!self.inbox_visible||self.local_busy||self.usage_busy||s(&self.usage_value,"mode")!="account"||
             s(&self.usage_value,"status")!="ready"||!self.usage_value["today"]["total"].is_null(){return}
         self.last_local=now();self.local_busy=true;
         let stamp=self.usage_value["scannedAt"].clone();
@@ -504,13 +508,13 @@ impl Service {
         let scanner=self.scanner.clone();
         let zone=s(&self.usage_value,"matchTimeZone").to_owned();
         std::thread::spawn(move||{
-            let local=usage::scan(&root,&zone,&cache,false,now(),&mut *scanner.lock().unwrap())
+            let local=usage::scan(&root,&zone,&cache,false,now(),&mut *scanner.lock().unwrap(), |_, _, _| {})
                 .ok().map(|v|v["today"].clone()).unwrap_or(Value::Null);
             let _=tx.send(json!({"type":"local-today","generation":generation,"stamp":stamp,"local":local}));
         });
     }
     fn refresh(&mut self, force: bool) -> Value {
-        if !self.inbox {
+        if !self.inbox || !self.usage_active {
             return self.usage_value.clone();
         }
         if self.usage_busy {
@@ -528,7 +532,7 @@ impl Service {
         let cancel = Arc::new(AtomicBool::new(false));
         self.cancel = Some(cancel.clone());
         let is_account = s(&settings, "mode") == "account";
-        self.usage_publish(if is_account{merge(self.empty_usage(),&json!({"mode":"account","busy":true,"status":"scanning","stage":"connect","startedAt":self.last_usage}))}else{merge(self.usage_value.clone(),&json!({"mode":"device","busy":true,"status":if self.usage_value["days"].as_array().map(|a|!a.is_empty()).unwrap_or(false){"ready"}else{"scanning"}}))});
+        self.usage_publish(if is_account{merge(self.empty_usage(),&json!({"mode":"account","busy":true,"status":"scanning","stage":"connect","startedAt":self.last_usage}))}else{merge(self.usage_value.clone(),&json!({"mode":"device","busy":true,"startedAt":self.last_usage,"scanProgress":null,"status":if self.usage_value["days"].as_array().map(|a|!a.is_empty()).unwrap_or(false){"ready"}else{"scanning"}}))});
         std::thread::spawn(move || {
             let result = if is_account {
                 account::read_account(&settings, cancel, |stage|{let _=tx.send(json!({"type":"usage-stage","generation":generation,"stage":stage}));})
@@ -540,6 +544,12 @@ impl Service {
                     force,
                     now(),
                     &mut *scanner.lock().unwrap(),
+                    |checked, total, read| {
+                        let _ = tx.send(json!({
+                            "type":"usage-scan-progress","generation":generation,
+                            "progress":{"checked":checked,"total":total,"read":read}
+                        }));
+                    },
                 )
                 .map(|v| merge(v, &json!({"mode":"device","busy":false})))
             };
@@ -584,6 +594,8 @@ impl Service {
             "privacy-action",
             "garden-snapshot",
             "garden-phone",
+            "connection-check",
+            "usage-active",
             "usage-snapshot",
             "usage-refresh",
             "usage-mode",
@@ -794,6 +806,33 @@ impl Service {
                 self.post.prefs(&prefs, now())?;
                 self.broadcast();
                 self.snapshot()
+            }
+            "connection-check" => {
+                let root = PathBuf::from(s(&self.usage_settings, "root"));
+                json!({
+                    "connection":read(&self.profile.join("connection.json")).as_ref()==Some(&self.connection),
+                    "cli":account::find(&self.usage_settings).is_ok(),
+                    "logs":(["sessions","archived_sessions"].iter().any(|d| root.join(d).read_dir().is_ok())),
+                    "codex":hooks::status(&self.codex_file(),true),
+                    "claude":hooks::status(&self.claude,false),
+                    "opencode":super::opencode::status(self.opencode_last)
+                })
+            }
+            "usage-active" => {
+                let active = self.inbox && a == true;
+                if active != self.usage_active {
+                    self.usage_active = active;
+                    self.watch();
+                    if active {
+                        if !self.usage_busy || self.cancel.as_ref().is_some_and(|c| c.load(Ordering::Relaxed)) {
+                            self.refresh(false);
+                        }
+                    } else {
+                        self.usage_queued = false;
+                        self.usage_force = false;
+                    }
+                }
+                self.usage_value.clone()
             }
             "usage-snapshot" => self.usage_value.clone(),
             "usage-refresh" => self.refresh(a == true),
@@ -1076,6 +1115,7 @@ impl Service {
             }
             "closed" if s(&m, "window") == "inbox" => {
                 self.inbox = false;
+                self.usage_active = false;
                 self.usage_value=self.empty_usage();
                 if !self.local_busy&&!self.usage_busy{self.scanner=Default::default()}
                 self.inbox_visible = false;
@@ -1089,7 +1129,7 @@ impl Service {
                 }
             }
             "usage-dirty" => {
-                if self.inbox && s(&self.usage_settings, "mode") == "device" {
+                if self.usage_active && s(&self.usage_settings, "mode") == "device" {
                     self.dirty = Some(Instant::now() + Duration::from_millis(1200));
                 }
             }
@@ -1105,6 +1145,15 @@ impl Service {
                     self.usage_publish(out);
                 }else{self.last_local=0}
                 if !self.inbox{self.scanner=Default::default()}
+            }
+            "usage-scan-progress"
+                if self.inbox && self.usage_busy
+                    && m["generation"].as_u64() == Some(self.usage_generation)
+                    && s(&self.usage_value, "mode") == "device" =>
+            {
+                let mut next = self.usage_value.clone();
+                next["scanProgress"] = m["progress"].clone();
+                self.usage_publish(next);
             }
             "usage-stage" if self.inbox && self.usage_busy && m["generation"].as_u64()==Some(self.usage_generation) => {
                 let mut next=self.usage_value.clone();
@@ -1361,12 +1410,11 @@ impl Service {
             }
         }
         if changed {self.broadcast();}
-        else if self.inbox_visible && (now()>=self.next_inbox_update ||
-            matches!(s(&self.companion.data["focus"],"phase"),"running"|"break")) {
+        else if self.inbox_visible && now()>=self.next_inbox_update {
             self.next_inbox_update=now()+30000;
             event("state",self.snapshot(),"inbox");
         }
-        if self.inbox
+        if self.usage_active && self.inbox_visible
             && now() - self.last_usage
                 >= if s(&self.usage_settings, "mode") == "account" {
                     300000

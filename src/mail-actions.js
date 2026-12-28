@@ -16,9 +16,11 @@
   for(const b of buttons){
    const main=b.kind==='one',over=hover===b.kind;
    g.fillStyle=main?(over?'#3c632f':'#557948'):(over?'#ffdf9f':'#fff0cc');
-   g.strokeStyle=main?'#354927':'#83502f';g.lineWidth=4;
-   g.beginPath();g.roundRect(b.x,b.y,b.w,b.h,25);g.fill();g.stroke();
-   g.fillStyle=main?'#fffbe9':'#61391e';g.fillText(busy?'收信中…':b.text,b.x+b.w/2,b.y+b.h/2+2);
+   g.strokeStyle=main?'#354927':'#83502f';g.lineWidth=3;
+   g.beginPath();g.roundRect(b.x,b.y,b.w,b.h,21);g.fill();g.stroke();
+   g.beginPath();g.moveTo(b.x+20,b.y+5);g.lineTo(b.x+b.w-20,b.y+5);
+   g.lineWidth=2;g.strokeStyle='#ffffff80';g.stroke();
+   g.fillStyle=main?'#fffbe9':'#61391e';g.fillText(busy?'收信中':b.text,b.x+b.w/2,b.y+b.h/2+2);
   }
   g.restore();
  }

@@ -31,7 +31,7 @@ test('courier visits only during idle, aborts on harvest or incoming mail',()=>{
 });
 test('visit routes stay on screen, clear tall hats and return home',()=>{
  for(const mode of [1,2])for(let i=0;i<5;i++)for(const h of [49,55,73]){
-  const home=mode===1?630:395;
+  const home=mode===1?140:395;
   for(let age=0;age<=5400;age+=20){
    const v=FarmSocial.courier({mode,i,age},home,h);
    assert.ok(v.y-210*v.size>=13.99&&v.y<=277);
@@ -45,7 +45,7 @@ test('full beds leave feet on the open edge, away from the mailbox',()=>{
  for(const mode of [1,2]){
   const {f,s}=setup(mode);s.beds.fill(2);s.trip[0]=-1;f.nextVisit=23000;
   const e=f.sample(24000,s,true,true);
-  assert.equal(e.i,mode===1?0:4);assert.equal(e.left,mode===1)
+  assert.equal(e.i,4);assert.equal(e.left,false)
  }
 });
 

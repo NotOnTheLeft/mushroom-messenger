@@ -24,7 +24,7 @@
    const message=s.stopEvent?.line||(s.phase==='coffee-drink'?'咕嘟一口，今天也有精神啦！':s.phase==='coffee-thanks'?'满杯元气收到，谢谢你！':s.coffeeT>=0?'咖啡好啦，我来拿杯子！':s.flow>0?'好香呀，慢慢倒就好～':'按住咖啡壶倒 · 松手暂停');SpeechBubble.draw(g,{text:message});}
   containsPot(x,y){if(!this.pose||this.last.coffeeT>=0)return false;const dx=-(x-this.pose.x)/.78,dy=(y-this.pose.y)/.78,a=this.pose.angle,u=dx*Math.cos(a)+dy*Math.sin(a),v=-dx*Math.sin(a)+dy*Math.cos(a);return u>=-105&&u<=105&&v>=-65&&v<=55;}
   controlAt(x,y){if(Math.hypot(x-135,y-548)<31)return'coffee';if(this.motion.active&&Math.hypot(x-457,y-580)<22)return'stop';return null;}
-  controls(g,visible){if(!visible&&!this.motion.active)return;g.save();oval(g,135,548,30,30,this.motion.active?'#e8d7b5':'#fbf6e7');CoffeeProps.mug(g,133,559,1,.5);if(this.motion.active){oval(g,457,580,19,19,'#fff7e9');g.font='25px system-ui';g.fillStyle='#9a927c';g.textAlign='center';g.fillText('×',457,588);}g.restore();}
+  controls(g,visible){if(!visible&&!this.motion.active)return;g.save();PostArt.prop(g,true,this.motion.active);if(this.motion.active){oval(g,457,580,19,19,'#fff7e9');g.font='25px system-ui';g.fillStyle='#9a927c';g.textAlign='center';g.fillText('×',457,588);}g.restore();}
  }
  root.CoffeeProps=CoffeeProps;root.CoffeePot=CoffeePot;root.CoffeeArt=CoffeeArt;
 })(typeof window==='object'?window:globalThis);

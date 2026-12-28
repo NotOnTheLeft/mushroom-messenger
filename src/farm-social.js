@@ -1,6 +1,7 @@
 'use strict';
 // Coordinates here use the 760 x 300 desktop field. Never mutate farm state.
 class FarmSocial{
+ static bedX(mode,i){return mode===1?206+72*i:34+54*i}
  constructor(random=Math.random){
   this.random=random;this.nextPair=0;this.nextVisit=0;this.event=null
  }
@@ -29,8 +30,8 @@ class FarmSocial{
   const spots=[];
   for(const i of choices){
    if(!visit){spots.push({i});continue}
-   if((i===0&&s.mode===1)||s.beds[i-1]===-1)spots.push({i,left:true});
-   if((i===4&&s.mode===2)||s.beds[i+1]===-1)spots.push({i,left:false})
+   if(s.beds[i-1]===-1)spots.push({i,left:true});
+   if(i===4||s.beds[i+1]===-1)spots.push({i,left:false})
   }
   if(!spots.length)return null;
   const {i,left}=spots[Math.floor(this.random()*spots.length)];
@@ -47,17 +48,17 @@ class FarmSocial{
  static courier(e,home,height){
   const t=e.age,out=t<1600,back=t>=3800;
   const f=Math.max(0,Math.min(1,(back?5400-t:t)/1600)),u=f*f*(3-2*f);
-  const target=(e.mode===1?148:0)+34+54*e.i;
+  const target=(e.mode===1?180:0)+FarmSocial.bedX(e.mode,e.i);
   const left=e.left;
-  const dest=target+(left?-1:1)*46;
+  const dest=target+(left?-1:1)*(e.mode===1?34:46);
   const x=home+(dest-home)*u;
-  const size=1-.32*u;
-  const clearance=e.mode===1?Math.max(0,1-Math.abs(x-474)/115):0;
+  const size=1-(e.mode===1 && e.i===4 && !left ? .5 : .32)*u;
+  const clearance=e.mode===1?Math.max(0,1-Math.abs(x-298)/115):0;
   const feet=277+(265-height+23-277)*u;
   const pace=Math.sin(t*Math.PI/235);
   let sprite,flip;
   if(out||back){
-   sprite=f<.11?18:Math.abs(pace)>.69?19:20;flip=back
+   sprite=f<.11?18:Math.abs(pace)>.69?19:20;flip=back?dest<home:dest>home
   }else{
    sprite=t<2080||t>3450?27:t<2480||t>2920?28:29;flip=left
   }
@@ -82,7 +83,7 @@ class FarmSocial{
  static heart(g,e,height){
   const f=(e.age-(e.visit?2780:870))/1300;
   if(f<=0||f>=1)return;
-  const x=34+54*e.i+(e.visit?(e.left?19:-19):27);
+  const x=FarmSocial.bedX(e.mode,e.i)+(e.visit?(e.left?-19:19):e.mode===1?36:27);
   g.save();g.translate(x,256-height-39*f);g.globalAlpha=Math.min(1,f*6,(1-f)*4);
   g.scale(1+.12*Math.sin(f*12),1+.12*Math.sin(f*12));
   g.beginPath();g.moveTo(0,9);g.bezierCurveTo(-24,-6,-7,-17,0,-7);g.bezierCurveTo(7,-17,24,-6,0,9);
