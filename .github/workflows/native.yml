@@ -44,12 +44,15 @@ jobs:
             "$RUNNER_TEMP/check-codex-path"
           fi
           npm ci
+          node --test tests/native-bridge.test.cjs tests/opencode.test.cjs
+          node tests/ai-tools.cjs
           npm run tauri -- build --target "$MUSHROOM_NATIVE_TARGET" --bundles ${{ matrix.bundle }}
       - name: Check service and package
         run: |
           cd "src-tauri/target/$MUSHROOM_NATIVE_TARGET/release"
           if [[ "$RUNNER_OS" == "Windows" ]]; then
             python ../../../../build/native-displays.py mushroom-messenger.exe
+            python ../../../../tests/stability-native.py mushroom-messenger.exe
             cp bundle/nsis/*.exe ../../../../Mushroom-Windows-x64-setup.exe
             cp bundle/msi/*.msi ../../../../Mushroom-Windows-x64.msi
           else
@@ -63,7 +66,8 @@ jobs:
             mkdir dmg-root
             ditto "${app[0]}" "dmg-root/$(basename "${app[0]}")"
             ln -s /Applications dmg-root/Applications
-            image="../../../../Mushroom-Town-3.0.2-macOS-$arch.dmg"
+            version=$(node -p "require('../../../../package.json').version")
+            image="../../../../Mushroom-Town-$version-macOS-$arch.dmg"
             for delay in 0 3 10; do
               sleep "$delay"
               hdiutil create -ov -volname "Mushroom Town" -srcfolder dmg-root -format UDZO "$image" && break
@@ -72,9 +76,32 @@ jobs:
           fi
       - uses: actions/upload-artifact@v4
         with:
+          name: manifest-${{ matrix.target }}
+          path: src-tauri/resources/runtime-manifest.json
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
           name: Mushroom-${{ matrix.target }}
           path: |
             ./Mushroom-Windows-x64-setup.exe
             ./Mushroom-*.dmg
             ./Mushroom-*.msi
           if-no-files-found: error
+
+  parity:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: manifest-*
+          path: manifests
+      - name: Compare the three desktop builds
+        run: |
+          python - <<'PY'
+          import json, pathlib
+          builds = [json.loads(p.read_bytes()) for p in pathlib.Path('manifests').rglob('runtime-manifest.json')]
+          assert len(builds) == 3 and len({m['target'] for m in builds}) == 3
+          for key in ('version','features'):
+              assert len({m[key] for m in builds}) == 1, f'Different {key} in native bundles'
+          PY

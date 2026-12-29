@@ -166,13 +166,40 @@ fn add(v: &mut Value, record: &Value) {
     }
 }
 pub fn aggregate(files: &[&Value], tz: &str, at: i64) -> Result<Value, String> {
+    aggregate_new(files,tz,at,None)
+}
+
+// Extend a report only for provably append-only updates. Historical key checks
+// protect against copies and moves between active and archived session folders.
+fn aggregate_new(files:&[&Value], tz:&str, at:i64, baseline:Option<(Value,&[usize])>) -> Result<Value,String> {
     let today_date = day(at, tz)?;
     let mut days: BTreeMap<String, Value> = BTreeMap::new();
     let mut sessions: HashMap<String, Map<String, Value>> = HashMap::new();
     let mut models: HashMap<String, serde_json::Map<String, Value>> = HashMap::new();
     let mut seen = HashSet::new();
     let mut coverage = json!({"files":files.len(),"duplicates":0,"partialFiles":0,"historyBaseFiles":0,"resets":0,"gaps":0,"invalid":0});
-    for file in files {
+    let mut starts=&[][..];
+    if let Some((mut prior,offsets))=baseline {
+        starts=offsets;
+        for mut row in prior["days"].as_array_mut().unwrap().drain(..) {
+            let date=text(&row["date"]);
+            for item in row["sessions"].as_array_mut().unwrap().drain(..) {
+                sessions.entry(date.clone()).or_default().insert(text(&item["id"]),item);
+            }
+            for item in row["models"].as_array_mut().unwrap().drain(..) {
+                models.entry(date.clone()).or_default().insert(text(&item["name"]),item);
+            }
+            days.insert(date,row);
+        }
+        for (file,start) in files.iter().zip(starts) {
+            for record in file["records"].as_array().into_iter().flatten().take(*start) {
+                if !seen.insert(s(record,"key")) {
+                    coverage["duplicates"]=json!(n(&coverage,"duplicates")+1);
+                }
+            }
+        }
+    }
+    for (index,file) in files.iter().enumerate() {
         for (to, from) in [
             ("duplicates", "duplicates"),
             ("resets", "resets"),
@@ -187,8 +214,10 @@ pub fn aggregate(files: &[&Value], tz: &str, at: i64) -> Result<Value, String> {
         ] {
             coverage[to] = json!(n(&coverage, to) + if b(file, from) { 1 } else { 0 });
         }
-        for record in file["records"].as_array().unwrap_or(&vec![]) {
-            if !seen.insert(s(record, "key").to_string()) {
+        let start=starts.get(index).copied().unwrap_or(0);
+        for record in file["records"].as_array().into_iter().flatten().skip(start) {
+            if !seen.insert(s(record, "key")) {
+                if !starts.is_empty() {return aggregate(files,tz,at)}
                 coverage["duplicates"] = json!(n(&coverage, "duplicates") + 1);
                 continue;
             }
@@ -252,7 +281,7 @@ pub fn aggregate(files: &[&Value], tz: &str, at: i64) -> Result<Value, String> {
         json!({"today":today,"todayDate":today_date,"days":result,"all":all,"timeZone":tz,"coverage":coverage,"method":"last_token_usage_after_cumulative_dedup"}),
     )
 }
-fn files_under(root: &Path) -> Result<Vec<PathBuf>, String> {
+pub(super) fn files_under(root: &Path) -> Result<Vec<PathBuf>, String> {
     fn walk(path: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
         let list = match fs::read_dir(path) {
             Ok(v) => v,
@@ -292,11 +321,18 @@ pub fn scan(
     force: bool,
     at: i64,
     memory: &mut Option<Value>,
-    mut progress: impl FnMut(usize, usize, usize),
+    progress: impl FnMut(usize, usize, usize),
+) -> Result<Value, String> {
+    scan_source("codex", root, tz, cache_file, force, at, memory, progress)
+}
+pub(super) fn scan_source(
+    tool: &str, root: &Path, tz: &str, cache_file: &Path, force: bool, at: i64,
+    memory: &mut Option<Value>, mut progress: impl FnMut(usize, usize, usize),
 ) -> Result<Value, String> {
     let started = std::time::Instant::now();
     let root = std::path::absolute(root).map_err(|e| e.to_string())?;
     let root_string = root.to_string_lossy().to_string();
+    let warm=memory.is_some();
     let mut cache = memory
         .take()
         .or_else(|| read(cache_file))
@@ -304,12 +340,16 @@ pub fn scan(
             n(v, "version") == 2 && s(v, "root") == root_string && v["files"].is_object() && !force
         })
         .unwrap_or_else(|| json!({"version":2,"root":root_string,"files":{}}));
-    let names = files_under(&root)?;
+    let names = if tool == "codex" { files_under(&root)? } else { super::tool_usage::files(tool,&root)? };
     let present: HashSet<_> = names
         .iter()
         .map(|v| v.to_string_lossy().to_string())
         .collect();
     let mut changed = 0;
+    // Ignore any derived data supplied by an on-disk cache.
+    let mut previous=cache.as_object_mut().unwrap().remove("summary")
+        .filter(|v| warm && !force && v["timeZone"]==tz && v["todayDate"]==day(at,tz).unwrap_or_default());
+    let mut offsets=HashMap::new();
     let mut errors = Vec::new();
     let mut last_progress = std::time::Instant::now();
     progress(0, names.len(), 0);
@@ -356,7 +396,8 @@ pub fn scan(
                     .map(|v| v.as_nanos())
                     .unwrap_or(0)
             );
-            let reset = old
+            let whole = file.extension().is_some_and(|ext|ext=="json");
+            let reset = whole || old
                 .as_ref()
                 .map(|e| {
                     !e["state"]["records"].is_array()
@@ -366,8 +407,13 @@ pub fn scan(
                         || e["size"].as_u64() == Some(size)
                 })
                 .unwrap_or(true);
+            if previous.is_some() && reset && old.is_some(){previous=None}
             let mut entry = if reset {
-                json!({"offset":0,"state":new_state(&file.file_name().unwrap_or_default().to_string_lossy()),"header":hash})
+                {
+                    let session=if tool=="codex"{file.file_name().unwrap_or_default().to_string_lossy().into_owned()}
+                        else{digest(&name)[..16].to_owned()};
+                    json!({"offset":0,"state":new_state(&session),"header":hash})
+                }
             } else {
                 old.cloned().unwrap()
             };
@@ -377,7 +423,12 @@ pub fn scan(
                 .map_err(|e| e.to_string())?;
             let mut reader = BufReader::new(input.take(size.saturating_sub(offset)));
             let mut bytes = Vec::new();
-            loop {
+            if whole {
+                if size > 64 * 1024 * 1024 { return Err("单份记录过大".into()); }
+                let row:Value=serde_json::from_reader(reader).map_err(|e|e.to_string())?;
+                super::tool_usage::consume(tool,&mut entry["state"],&row,0);
+                offset=size;
+            } else { loop {
                 bytes.clear();
                 let got = reader
                     .read_until(b'\n', &mut bytes)
@@ -386,18 +437,29 @@ pub fn scan(
                     break;
                 }
                 offset += got as u64;
-                if bytes.windows(11).any(|w| w == b"token_count")
+                if tool != "codex" || bytes.windows(11).any(|w| w == b"token_count")
                     || bytes
                         .windows(12)
                         .any(|w| w == b"session_meta" || w == b"turn_context")
                 {
                     match serde_json::from_slice::<Value>(&bytes) {
+                        Ok(event) if tool!="codex" => super::tool_usage::consume(tool,&mut entry["state"],&event,offset),
                         Ok(event) => consume(&mut entry["state"], &event),
                         Err(_) => {
                             entry["state"]["invalid"] = json!(n(&entry["state"], "invalid") + 1)
                         }
                     }
                 }
+            }
+            }
+            if previous.is_some(){
+                let start=old.and_then(|v|v["state"]["records"].as_array()).map_or(0,Vec::len);
+                // A stream may replace its last row, and Copilot may switch
+                // from a cumulative row to individual request events.
+                if start>0 && (old.unwrap()["state"]["records"][start-1]!=entry["state"]["records"][start-1]
+                    || old.unwrap()["state"]["hasRequestEvents"]!=entry["state"]["hasRequestEvents"]) {
+                    previous=None;
+                }else{offsets.insert(name.clone(),start);}
             }
             entry["offset"] = json!(offset);
             entry["size"] = json!(size);
@@ -425,17 +487,25 @@ pub fn scan(
         .unwrap()
         .retain(|k, _| present.contains(k));
     changed += before - cache["files"].as_object().unwrap().len();
-    let states: Vec<_> = cache["files"]
-        .as_object()
-        .unwrap()
-        .values()
-        .map(|v| &v["state"])
-        .collect();
-    let data = aggregate(&states, tz, at)?;
-    drop(states);
+    if before!=cache["files"].as_object().unwrap().len() || !errors.is_empty(){previous=None}
+    let data = if changed==0 && previous.is_some() {
+        previous.unwrap()
+    }else{
+        let mut states=Vec::new();
+        let mut starts=Vec::new();
+        for (path,v) in cache["files"].as_object().unwrap() {
+            let state=&v["state"];
+            states.push(state);
+            if previous.is_some() {
+                starts.push(offsets.get(path).copied().unwrap_or_else(||state["records"].as_array().map_or(0,Vec::len)));
+            }
+        }
+        aggregate_new(&states,tz,at,previous.map(|v|(v,starts.as_slice())))?
+    };
     if changed > 0 || force {
         write(cache_file, &cache)?;
     }
+    if errors.is_empty() { cache["summary"] = data.clone(); }
     *memory = Some(cache);
     Ok(merge(
         data,

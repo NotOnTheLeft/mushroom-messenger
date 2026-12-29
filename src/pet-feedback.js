@@ -1,13 +1,13 @@
 'use strict';
 class PetFeedback{
  constructor(){
-  this.pointer=null;this.eyeX=this.eyeY=this.hat=this.speed=0;
+  this.dodge=0;this.pointer=null;this.eyeX=this.eyeY=this.hat=this.speed=0;
   this.held=false;this.drop=-Infinity;this.last=null
  }
  point(p){this.pointer=p&&p.inside!==false?{x:p.x,y:p.y}:null}
  sample(ms,{enabled=true,allowLift=true,lifted=false,look=false,velocity=0,tilt=0,altitude=0,zoom=1}={}){
   const dt=Math.min(.08,Math.max(.001,(ms-(this.last??ms-16))/1000));this.last=ms;
-  if(!enabled){this.held=false;this.drop=-Infinity;this.hat=this.speed=this.eyeX=this.eyeY=0;return {lift:0,lean:0,sx:1,sy:1,hat:0,eyeX:0,eyeY:0}}
+  if(!enabled){this.dodge=0;this.previous=null;this.held=false;this.drop=-Infinity;this.hat=this.speed=this.eyeX=this.eyeY=0;return {lift:0,lean:0,sx:1,sy:1,hat:0,eyeX:0,eyeY:0}}
   if(!allowLift){this.held=false;this.drop=-Infinity;lifted=false}
   if(lifted&&!this.held){this.start=ms;this.drop=-Infinity}
   if(!lifted&&this.held)this.drop=ms;
@@ -30,6 +30,13 @@ class PetFeedback{
   const p=look&&sprite==null&&this.pointer;
   const dx=p?p.x-260:0,dy=p?p.y-(580-246*zoom):0;
   const dist=Math.hypot(dx,dy),weight=clamp((360-dist)/110)/Math.max(95,dist);
+  // A small sidestep only while approaching. Never move the window or chase a resting cursor.
+  const previous=this.previous;
+  this.previous=p?{dx,dist}:null;
+  const approaching=previous&&p&&dx*previous.dx>0&&Math.abs(dx)>64&&dist<285?
+   clamp(((previous.dist-dist)/dt-85)/500)*clamp((285-dist)/95):0;
+  this.dodge+=(-Math.sign(dx)*approaching*.066-this.dodge)*(1-Math.exp(-dt*(approaching?21:8)));
+  if(p)lean+=this.dodge;
   const follow=1-Math.exp(-dt*13);
   this.eyeX+=(dx*weight*8-this.eyeX)*follow;
   this.eyeY+=(dy*weight*5-this.eyeY)*follow;
@@ -41,7 +48,7 @@ class PetFeedback{
    this.hat=Math.max(-.35,Math.min(.35,this.hat+this.speed*h))
   }
   return {sprite,lift,lean,sx:1+squash*.67,sy:1-squash,eyeX:this.eyeX,eyeY:this.eyeY,hat:this.hat,
-   active:sprite!=null||Math.abs(this.speed)>.05||Math.abs(this.hat-target)>.006||Math.abs(dx*weight*8-this.eyeX)+Math.abs(dy*weight*5-this.eyeY)>.15}
+   active:Math.abs(this.dodge)>.002||sprite!=null||Math.abs(this.speed)>.05||Math.abs(this.hat-target)>.006||Math.abs(dx*weight*8-this.eyeX)+Math.abs(dy*weight*5-this.eyeY)>.15}
  }
 }
 if(typeof module==='object')module.exports={PetFeedback};

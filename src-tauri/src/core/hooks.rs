@@ -24,7 +24,7 @@ pub const CODEX_EVENTS: [&str; 7] = [
     "Interrupt",
     "SessionEnd",
 ];
-fn config(path: &Path) -> Result<Value, String> {
+pub(super) fn config(path: &Path) -> Result<Value, String> {
     if !path.exists() {
         return Ok(json!({}));
     }
@@ -61,7 +61,7 @@ fn clean(mut data: Value, codex: bool) -> Value {
     }
     data
 }
-fn save(path: &Path, data: &Value) -> Result<String, String> {
+pub(super) fn save(path: &Path, data: &Value) -> Result<String, String> {
     let mut backup = String::new();
     if path.exists() {
         backup = format!("{}.mushroom-backup-{}", path.display(), now());
@@ -135,6 +135,10 @@ pub fn status(path: &Path, codex: bool) -> Value {
 pub fn command(exe: &Path, connection: &Path, codex: bool) -> String {
     let source = if codex { "codex" } else { "claude" };
     let marker = if codex { CODEX } else { CLAUDE };
+    tool_command(exe,connection,source,marker,"")
+}
+pub(super) fn tool_command(exe:&Path,connection:&Path,source:&str,marker:&str,event:&str)->String {
+    let flag=if event.is_empty(){String::new()}else{format!(" --event {event}")};
     if cfg!(windows) {
         let quote = |s: &str| {
             format!(
@@ -150,8 +154,12 @@ pub fn command(exe: &Path, connection: &Path, codex: bool) -> String {
                     .collect::<String>()
             )
         };
-        let script=format!("$ErrorActionPreference='SilentlyContinue';$ProgressPreference='SilentlyContinue';[Console]::InputEncoding=New-Object System.Text.UTF8Encoding;$OutputEncoding=New-Object System.Text.UTF8Encoding;$inputJson=[Console]::In.ReadToEnd();$inputJson | & {} --hook --source {source} --connection {}{};exit 0",quote(&exe.to_string_lossy()),quote(&connection.to_string_lossy()),if codex{" | Out-String -Stream"}else{""});
+        let script=format!("$ErrorActionPreference='SilentlyContinue';$ProgressPreference='SilentlyContinue';[Console]::InputEncoding=New-Object System.Text.UTF8Encoding;$OutputEncoding=New-Object System.Text.UTF8Encoding;$inputJson=[Console]::In.ReadToEnd();$inputJson | & {} --hook --source {source}{flag} --connection {}{};exit 0",quote(&exe.to_string_lossy()),quote(&connection.to_string_lossy()),if matches!(source,"codex"|"gemini"){" | Out-String -Stream"}else{""});
+        let script=if event.is_empty(){script}else{format!("{script} # {marker}")};
         let bytes: Vec<_> = script.encode_utf16().flat_map(u16::to_le_bytes).collect();
+        if !event.is_empty(){
+            return format!("powershell.exe -NoProfile -NonInteractive -EncodedCommand {}", STANDARD.encode(bytes));
+        }
         format!(
             "powershell.exe -NoProfile -NonInteractive -EncodedCommand {} # {marker}",
             STANDARD.encode(bytes)
@@ -159,7 +167,7 @@ pub fn command(exe: &Path, connection: &Path, codex: bool) -> String {
     } else {
         let quote = |s: &str| format!("'{}'", s.replace('\'', "'\\''"));
         format!(
-            "{} --hook --source {source} --connection {} --marker {marker}",
+            "{} --hook --source {source}{flag} --connection {} --marker {marker}",
             quote(&exe.to_string_lossy()),
             quote(&connection.to_string_lossy())
         )

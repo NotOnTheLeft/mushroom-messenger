@@ -1,9 +1,10 @@
 [package]
 name = "mushroom-messenger"
-version = "3.0.2"
+version = "3.1.0"
 edition = "2021"
 
 [build-dependencies]
+serde_json = "1"
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
@@ -12,6 +13,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 chrono = { version = "0.4", features = ["serde"] }
 chrono-tz = "0.10"
+toml_edit = { version = "0.25", default-features = false, features = ["parse"] }
 iana-time-zone = "0.1"
 sha2 = "0.10"
 uuid = { version = "1", features = ["v4"] }
@@ -36,6 +38,8 @@ tauri-plugin-single-instance = "2"
 windows-sys = { version = "0.59", features = ["Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging", "Win32_Graphics_Gdi", "Win32_System_SystemInformation", "Win32_Storage_Packaging_Appx"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
+core-foundation = "0.10"
+core-graphics = "0.25"
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["NSWindow", "NSResponder"] }
 
 [profile.release]

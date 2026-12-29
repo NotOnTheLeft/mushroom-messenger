@@ -6,7 +6,7 @@ const PostArt=(()=>{
   if(!tiles.has(key)){
    const tile=document.createElement('canvas');
    tile.width=w*2;tile.height=h*2;
-   const brush=tile.getContext('2d');
+   const brush=tile.getContext('2d',{willReadFrequently:true});
    brush.scale(2,2);brush.translate(-x,-y);
    brush.lineJoin=brush.lineCap='round';
    paint(brush);tiles.set(key,tile);

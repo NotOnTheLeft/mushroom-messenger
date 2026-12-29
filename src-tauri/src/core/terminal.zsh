@@ -9,6 +9,7 @@ _mt_end() {
     local result=$?
     if [[ -n $_mt_started ]]; then
         _mt_report "$_mt_name" "$((SECONDS - _mt_started))" "$result"
+        _mt_next_id
         unset _mt_started
     fi
     return 0

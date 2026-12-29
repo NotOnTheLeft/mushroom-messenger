@@ -2,18 +2,43 @@
 // Paint each pin once at double resolution. A fixed seed keeps the paper grain still.
 const HatArt=(()=>{
  const cache=[];
+ let frond=null;
+ // The original painted sprig sits on the red and ivory cap in tile 0.
+ // Sample only the olive pigment once, so any cap colour can show through.
+ function fern(atlas){
+  if(frond)return frond;
+  if(!atlas.complete||!atlas.naturalWidth)return null;
+  const c=document.createElement('canvas');c.width=112;c.height=108;
+  const g=c.getContext('2d',{willReadFrequently:true});
+  g.drawImage(atlas,326,10,c.width,c.height,0,0,c.width,c.height);
+  const pixels=g.getImageData(0,0,c.width,c.height),v=pixels.data;
+  for(let i=0;i<v.length;i+=4){
+   if(!v[i+3])continue;
+   const r=v[i],green=v[i+1],b=v[i+2];
+   const coverage=Math.min(1,(62-r+green)/15,(80-b)/16,(green-b-14)/16);
+   v[i+3]*=Math.max(0,coverage)
+  }
+  g.putImageData(pixels,0,0);
+  frond=c;return c
+ }
  function pin(i){
   if(cache[i])return cache[i];
   const c=document.createElement('canvas');c.width=c.height=240;
-  const g=c.getContext('2d');g.scale(2,2);g.translate(60,60);
+  const g=c.getContext('2d',{willReadFrequently:true});g.scale(2,2);g.translate(60,60);
   g.lineJoin=g.lineCap='round';
   const ink='#743d25',cream='#fff1c8',gold='#f6b13f',rose='#f18381',red='#db5040',mint='#69b59c',blue='#79c9df',leaf='#98b348';
   function shape(p,color,w=3.6,edge=ink){
    if(typeof p==='string')p=new Path2D(p);
    if(color){
-    const wash=g.createLinearGradient(-17,-35,12,39);
-    wash.addColorStop(0,'#fff4c8');wash.addColorStop(.42,color);wash.addColorStop(.78,color);wash.addColorStop(1,'#be723c');
-    g.fillStyle=wash;g.fill(p)
+    g.fillStyle=color;g.fill(p);
+    const wash=g.createLinearGradient(-24,-38,15,42);
+    wash.addColorStop(0,'#ffedada8');wash.addColorStop(.48,'#fff0b808');
+    wash.addColorStop(.68,'#a3451e10');wash.addColorStop(1,'#772e0e74');
+    g.fillStyle=wash;g.fill(p);
+    if(w){
+     g.save();g.clip(p);g.translate(1.1,2.2);
+     g.lineWidth=w+1.5;g.strokeStyle='#fff3c68a';g.stroke(p);g.restore()
+    }
    }
    if(w){g.lineWidth=w;g.strokeStyle=edge;g.stroke(p)}
   }
@@ -99,11 +124,21 @@ const HatArt=(()=>{
    case 19:
     star(0,1,45);star(0,1,22,cream);star(35,-32,11);star(-37,26,10);break;
   }
-  const pixels=g.getImageData(0,0,240,240),v=pixels.data;
+  // Group the brush strokes by shade so a wardrobe full of pins paints quickly.
   let seed=73;
+  const rand=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
+  g.globalCompositeOperation='source-atop';
+  for(let j=0;j<6;j++){
+   g.beginPath();
+   for(let k=0;k<112;k++){
+    const x=rand()*104-52,y=rand()*104-52;
+    g.moveTo(x,y);g.quadraticCurveTo(x+2,y-3,x+3+rand()*5,y-rand()*3)
+   }
+   g.lineWidth=.5+j*.15;g.strokeStyle=j%3?'#fff6ca31':'#72361625';g.stroke()
+  }
+  const pixels=g.getImageData(0,0,240,240),v=pixels.data;
   for(let j=0;j<v.length;j+=4)if(v[j+3]){
-   seed=(Math.imul(seed,1664525)+1013904223)>>>0;
-   const d=54*(seed/4294967296-.5);
+   const d=32*(rand()-.5);
    for(let k=0;k<3;k++)v[j+k]+=d
   }
   g.putImageData(pixels,0,0);return cache[i]=c
@@ -113,5 +148,5 @@ const HatArt=(()=>{
   c.style.cssText='width:19px;height:19px;vertical-align:middle;pointer-events:none';
   c.getContext('2d').drawImage(pin(i),0,0,60,60);return c
  }
- return {pin,icon}
+ return {pin,icon,fern}
 })();

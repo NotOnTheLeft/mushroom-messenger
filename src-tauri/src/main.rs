@@ -319,6 +319,10 @@ fn native_request(app: tauri::AppHandle, backend: Arc<Backend>, m: Value) {
     std::thread::spawn(move || {
         let args = &m["args"];
         let result: Result<Value, String> = match string(&m, "op") {
+            "open-session" => app.opener()
+                .open_url(string(args, "url"), None::<&str>)
+                .map(|_| json!(true))
+                .map_err(|_| "未找到可打开此会话的桌面应用".to_string()),
             "open-path" => app
                 .opener()
                 .open_path(string(args, "path"), None::<&str>)
@@ -373,6 +377,11 @@ async fn messenger_request(
     let label = window.label().to_owned();
     if !["pet", "inbox"].contains(&label.as_str()) || !["invoke", "send"].contains(&mode.as_str()) {
         return Err("无效的请求来源".into());
+    }
+    if channel=="weather-search" && label=="inbox" && mode=="invoke" {
+        return tauri::async_runtime::spawn_blocking(move ||
+            core::weather::search(args.first().and_then(Value::as_str).unwrap_or("")))
+            .await.map_err(|_|"城市查询失败".to_owned())?;
     }
     if channel == "usage-pricing" {
         if label != "inbox" || mode != "invoke" {
@@ -685,10 +694,15 @@ fn power_state(m: &tauri::Monitor) -> (bool,bool) {
     }
 }
 #[cfg(target_os="macos")]
-fn power_state(_: &tauri::Monitor) -> (bool,bool) {
+fn power_state(m: &tauri::Monitor) -> (bool,bool) {
     #[link(name="CoreGraphics",kind="framework")]
     extern "C" { fn CGEventSourceSecondsSinceLastEventType(state:i32,kind:u32)->f64; }
-    (unsafe { CGEventSourceSecondsSinceLastEventType(0,u32::MAX) } >=60.,false)
+    let scale = m.scale_factor();
+    let screen = mac_geometry::Area {
+        x: m.position().x as f64 / scale, y: m.position().y as f64 / scale,
+        width: m.size().width as f64 / scale, height: m.size().height as f64 / scale,
+    };
+    (unsafe { CGEventSourceSecondsSinceLastEventType(0,u32::MAX) } >=60.,mac_geometry::fullscreen(screen))
 }
 #[cfg(not(any(windows,target_os="macos")))]
 fn power_state(_: &tauri::Monitor) -> (bool,bool) { (false,false) }
@@ -723,19 +737,32 @@ fn mac_work_area(monitor: &tauri::Monitor) -> mac_geometry::Area {
     }
 }
 
+fn logical_area(m:&tauri::Monitor)->Value{
+    let a=m.work_area();
+    let k=m.scale_factor();
+    json!({"x":a.position.x as f64/k,"y":a.position.y as f64/k,
+           "width":a.size.width as f64/k,"height":a.size.height as f64/k})
+}
+
 fn track_pointer(app: tauri::AppHandle) {
     #[cfg(target_os = "macos")]
     let mut mac_display = None;
     let mut last_bounds=None;
     let mut last_area=None;
+    let mut topology=Value::Null;
+    let mut displays_due=std::time::Instant::now();
+    let mut resume_at=None;
     let mut last_inbox=None;
     let mut power=(false,false);
     let mut hidden_for_fullscreen=false;
+    let mut last_monitor=None;
     let mut checked=std::time::Instant::now();
     std::thread::spawn(move || loop {
         std::thread::sleep(Duration::from_millis(
             if app.state::<NativeState>().dragging.load(Ordering::Relaxed) {
                 16
+            } else if power.0 || power.1 {
+                300
             } else {
                 100
             },
@@ -764,14 +791,49 @@ fn track_pointer(app: tauri::AppHandle) {
                         x:position.x as f64/scale, y:position.y as f64/scale,
                         width:size.width as f64/scale, height:size.height as f64/scale,
                     };
-                    if !pet.intersects(&mac_work_area(&primary)) {
+                    if !pet.center_on(&mac_work_area(&primary)) {
                         if let Ok(screens) = w.available_monitors() {
-                            if !screens.is_empty() && !screens.iter().any(|m| pet.intersects(&mac_work_area(m))) {
+                            if !screens.is_empty() && !screens.iter().any(|m| pet.center_on(&mac_work_area(m))) {
                                 let (x,y) = pet.fit(&mac_work_area(&primary));
                                 let _ = w.set_position(LogicalPosition::new(x,y));
                                 checked = std::time::Instant::now();
                                 continue;
                             }
+                        }
+                    }
+                }
+            }
+        }
+        if !dragging && std::time::Instant::now()>=displays_due {
+            displays_due=std::time::Instant::now()+Duration::from_secs(2);
+            if let (Ok(Some(primary)),Ok(screens))=(w.primary_monitor(),w.available_monitors()) {
+                if !screens.is_empty(){
+                    let areas:Vec<_>=screens.iter().map(logical_area).collect();
+                    let current=json!({"type":"display-change","primary":logical_area(&primary),"areas":areas});
+                    if topology!=current {
+                        last_monitor=Some(primary.clone());
+                        last_area=None;
+                        topology=current;
+                        let _=backend.send(topology.clone());
+                    }
+                    #[cfg(windows)]
+                    {
+                        // Compare only physical pixels across mixed-DPI displays.
+                        let cx=position.x as i64+size.width as i64/2;
+                        let cy=position.y as i64+size.height as i64/2;
+                        let visible=screens.iter().any(|m|{
+                            let x=m.position().x as i64;
+                            let y=m.position().y as i64;
+                            cx>=x && cy>=y && cx<x+m.size().width as i64 && cy<y+m.size().height as i64
+                        });
+                        if !visible && w.is_visible().unwrap_or(false){
+                            let a=primary.work_area();
+                            let x=a.position.x + a.size.width.saturating_sub(size.width+24) as i32;
+                            let y=a.position.y + a.size.height.saturating_sub(size.height+12) as i32;
+                            let _=w.set_position(tauri::PhysicalPosition::new(x,y));
+                            last_area=None;
+                            last_bounds=None;
+                            continue
                         }
                     }
                 }
@@ -790,7 +852,7 @@ fn track_pointer(app: tauri::AppHandle) {
         let key=(cursor.x,cursor.y,position,size,scale);
         let inside=cursor.x>=position.x as f64 && cursor.y>=position.y as f64
             && cursor.x<(position.x as f64+size.width as f64) && cursor.y<(position.y as f64+size.height as f64);
-        if inside || dragging || last_bounds!=Some(key) {
+        if (inside && !power.0 && !power.1) || dragging || last_bounds!=Some(key) {
         last_bounds=Some(key);
         let _=backend.send(json!({"type":"native-state","window":"pet","bounds":{"x":position.x as f64/scale,"y":position.y as f64/scale,"width":size.width as f64/scale,"height":size.height as f64/scale},"cursor":{"x":cursor.x/scale,"y":cursor.y/scale}}));
         }
@@ -808,9 +870,18 @@ fn track_pointer(app: tauri::AppHandle) {
         }
         if !dragging && checked.elapsed()<Duration::from_millis(400) {continue;}
         checked=std::time::Instant::now();
-        if let Ok(Some(m)) = w.current_monitor() {
-            let mut next=power_state(&m);
+        // AppKit can report no monitor after hide(). Keep checking the same
+        // display so exiting full screen can bring the courier back.
+        if let Ok(Some(m)) = w.current_monitor() { last_monitor=Some(m); }
+        if let Some(m) = last_monitor.as_ref() {
+            let mut next=power_state(m);
             next.1|=state.meeting.load(Ordering::Relaxed);
+            // Brief foreground changes during a presentation must not flash the pet.
+            if next.1 {resume_at=None}
+            else if power.1 && !state.meeting.load(Ordering::Relaxed) {
+                let deadline=resume_at.get_or_insert_with(||std::time::Instant::now()+Duration::from_millis(650));
+                next.1=std::time::Instant::now()<*deadline;
+            }
             if next.1!=power.1{
                 let _=backend.send(json!({"type":"auto-quiet","enabled":next.1}));
             }

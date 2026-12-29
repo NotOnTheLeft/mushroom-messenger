@@ -2536,11 +2536,13 @@ dependencies = [
 
 [[package]]
 name = "mushroom-messenger"
-version = "3.0.2"
+version = "3.1.0"
 dependencies = [
  "base64 0.22.1",
  "chrono",
  "chrono-tz",
+ "core-foundation",
+ "core-graphics",
  "dunce",
  "iana-time-zone",
  "if-addrs",
@@ -2562,6 +2564,7 @@ dependencies = [
  "tauri-plugin-single-instance",
  "time",
  "tiny_http",
+ "toml_edit",
  "uuid",
  "windows-sys 0.59.0",
  "x509-parser",

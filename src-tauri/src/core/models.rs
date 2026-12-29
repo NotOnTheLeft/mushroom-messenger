@@ -129,10 +129,11 @@ pub fn public_record(value: &Value, prefs: &Value) -> Value {
         out["project"] = json!(format!("项目-{}", &digest(key)[..5]));
         out["cwd"] = json!("");
         if !s(&out, "body").is_empty() {
-            let re = Regex::new(
+            static PATHS: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+            let re = PATHS.get_or_init(||Regex::new(
                 r#"[A-Za-z]:[\\/][^\r\n<>"']+|/(?:Users|home|workspace|projects)/[^\r\n<>"']+"#,
             )
-            .unwrap();
+            .unwrap());
             out["body"] = json!(re.replace_all(s(&out, "body"), "[路径已隐藏]").to_string());
         }
     }
@@ -142,7 +143,7 @@ pub fn public_record(value: &Value, prefs: &Value) -> Value {
     out
 }
 pub fn preferences() -> Value {
-    json!({"sound":true,"voice":false,"notifications":true,"autoRead":true,"idleMotion":true,"scale":1,"saveSummaries":true,"redactSecrets":true,"hideProjects":false,"retentionDays":0,"groupLetters":false,"waitingPriority":true,"quietEnabled":false,"quietStart":"23:00","quietEnd":"08:00","urgentBypass":false})
+    json!({"sound":true,"voice":false,"notifications":true,"autoRead":true,"idleMotion":true,"desktopTokens":true,"clineUsage":false,"autoDockWork":true,"autoDockCompanion":false,"autoDockTown":false,"scale":1,"saveSummaries":true,"redactSecrets":true,"hideProjects":false,"retentionDays":0,"groupLetters":false,"waitingPriority":true,"quietEnabled":false,"quietStart":"23:00","quietEnd":"08:00","urgentBypass":false})
 }
 pub struct Postbox {
     pub data: Value,
@@ -171,7 +172,8 @@ impl Postbox {
             file,
             version: 0,
         };
-        if out.prune(at) {
+        let trimmed=out.trim_sessions();
+        if out.prune(at) || trimmed {
             let _ = out.save();
         }
         out
@@ -182,6 +184,19 @@ impl Postbox {
         } else {
             Ok(())
         }
+    }
+    pub(super) fn trim_sessions(&mut self) -> bool {
+        // The limit applies only to recent inactive sessions, never to live work or mail.
+        let sessions = self.data["sessions"].as_object_mut().unwrap();
+        let before=sessions.len();
+        if before > 32 {
+            let mut recent: Vec<_> = sessions.iter()
+                .filter(|(_, v)| !matches!(s(v,"status"),"working"|"waiting"))
+                .map(|(id,v)| (id.clone(),n(v,"lastSeen"))).collect();
+            recent.sort_by_key(|(_,at)|std::cmp::Reverse(*at));
+            for (id,_) in recent.into_iter().skip(32) { sessions.remove(&id); }
+        }
+        sessions.len()!=before
     }
     pub fn prune(&mut self, at: i64) -> bool {
         let days = n(&self.data["preferences"], "retentionDays");
@@ -245,6 +260,11 @@ impl Postbox {
             "notifications",
             "autoRead",
             "idleMotion",
+            "desktopTokens",
+            "clineUsage",
+            "autoDockWork",
+            "autoDockCompanion",
+            "autoDockTown",
             "saveSummaries",
             "redactSecrets",
             "hideProjects",
@@ -291,6 +311,7 @@ impl Postbox {
         }
         let source = match s(input, "source") {
             "opencode" => "opencode",
+            tool @ ("gemini"|"cursor"|"qwen"|"copilot"|"kimi"|"kiro"|"cline"|"aider") => tool,
             "terminal" => "terminal",
             "codex" => "codex",
             _ => "claude",
@@ -304,7 +325,11 @@ impl Postbox {
                 .unwrap_or("未命名项目")
                 .to_string()
         };
-        let mut session=self.data["sessions"].get(&sid).cloned().unwrap_or_else(||json!({"id":sid,"project":project(&cwd),"cwd":cwd,"round":0,"status":"idle","lastSeen":at,"demo":b(input,"demo"),"source":source,"nativeSessionId":native}));
+        let mut session=self.data["sessions"].get(&sid).cloned().unwrap_or_else(||{
+            // A long-idle session may have left the recent list. Avoid reusing old round IDs.
+            let round=self.data["letters"].as_array().unwrap().iter()
+                .find(|v|s(v,"sessionId")==sid).map_or(0,|v|n(v,"round"));
+            json!({"id":sid,"project":project(&cwd),"cwd":cwd,"round":round,"status":"idle","lastSeen":at,"demo":b(input,"demo"),"source":source,"nativeSessionId":native})});
         session["source"] = json!(source);
         session["nativeSessionId"] = json!(native);
         session["lastSeen"] = json!(at);
@@ -312,13 +337,13 @@ impl Postbox {
             session["cwd"] = json!(cwd);
             session["project"] = json!(project(&cwd));
         }
-        if source != "terminal" { self.data["sessions"][&sid] = session.clone(); }
+        if !matches!(source,"terminal"|"kiro"|"cline"|"aider") { self.data["sessions"][&sid] = session.clone(); }
         let mut kind = "";
         let mut body = String::new();
         let event = s(input, "hook_event_name");
         let round = n(&session, "round");
         let prefs = self.data["preferences"].clone();
-        if source=="opencode" && matches!(event,"Stop"|"StopFailure"|"SessionEnd"|"Interrupt"|"PreToolUse") {
+        if (source=="opencode" || super::integrations::TOOLS.contains(&source)) && matches!(event,"Stop"|"StopFailure"|"SessionEnd"|"Interrupt"|"PreToolUse") {
             for v in self.data["letters"].as_array_mut().unwrap() {
                 if s(v,"sessionId")==sid && n(v,"round")==round && s(v,"kind")=="waiting" {
                     v["read"]=json!(true);
@@ -349,6 +374,7 @@ impl Postbox {
                     }
                 }
                 session["round"] = json!(round + 1);
+                session["roundStartedAt"] = json!(at);
                 session["roundEnded"] = json!(false);
                 session["status"] = json!("working");
             }
@@ -419,13 +445,13 @@ impl Postbox {
                 }
                 session["status"] = json!("waiting");
                 kind = "waiting";
-                body = "Codex 正在等待授权，请回到 Codex 审核。".into();
+                body = format!("{} 正在等待授权，请回到原会话审核。",super::integrations::label(source));
             }
             "Interrupt" => {
                 session["roundEnded"] = json!(true);
                 session["status"] = json!("idle");
                 kind = "interrupted";
-                body = format!("{} 本轮已被中断，请回到会话查看。", if source=="opencode" {"OpenCode"} else {"Codex"});
+                body = format!("{} 本轮已被中断，请回到会话查看。", super::integrations::label(source));
             }
             "Notification" => {
                 let ty = s(input, "notification_type");
@@ -491,7 +517,7 @@ impl Postbox {
             }
             _ => return Ok(None),
         }
-        if source != "terminal" { self.data["sessions"][&sid] = session.clone(); }
+        if !matches!(source,"terminal"|"kiro"|"cline"|"aider") { self.data["sessions"][&sid] = session.clone(); }
         let mut notification = None;
         if !kind.is_empty() {
             let title = match kind {
@@ -507,7 +533,8 @@ impl Postbox {
             if source=="opencode" && kind=="waiting" {
                 signature.push_str(&short(s(input,"tool_use_id"),100));
             }
-            let ansi = Regex::new("\u{1b}\\[[0-9;]*[A-Za-z]").unwrap();
+            static ANSI: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+            let ansi = ANSI.get_or_init(||Regex::new("\u{1b}\\[[0-9;]*[A-Za-z]").unwrap());
             let mut normalized = short(&ansi.replace_all(&body, ""), 2500);
             if !b(&prefs, "saveSummaries") {
                 normalized.clear();
@@ -515,6 +542,14 @@ impl Postbox {
                 normalized = redact(&normalized);
             }
             let letters = self.data["letters"].as_array_mut().unwrap();
+            if kind=="done" {
+                let background=format!("{sid}:{}:background",n(&session,"round"));
+                if let Some(progress)=letters.iter_mut().find(|v|s(v,"signature")==background){
+                    // Preserve the progress message in history. Only the final result
+                    // should still require attention for this round.
+                    progress["read"]=json!(true);
+                }
+            }
             if let Some(old) = letters.iter_mut().find(|v| s(v, "signature") == signature) {
                 let changed = s(old, "body") != normalized;
                 old["body"] = json!(normalized);
@@ -535,20 +570,46 @@ impl Postbox {
                 letters.insert(0, note.clone());
                 notification = Some(note);
             }
-            letters.truncate(200);
         }
-        let mut sessions: Vec<_> = self.data["sessions"]
-            .as_object()
-            .unwrap()
-            .iter()
-            .map(|(k, v)| (k.clone(), v.clone()))
-            .collect();
-        sessions.sort_by_key(|(_, v)| std::cmp::Reverse(n(v, "lastSeen")));
-        self.data["sessions"] = Value::Object(sessions.into_iter().take(80).collect());
+        self.trim_sessions();
         self.prune(at);
         self.version += 1;
         self.save()?;
         Ok(notification)
+    }
+    fn pending(&self,note:&Value)->bool {
+        if s(note,"kind")!="waiting"{return false}
+        let task=&self.data["sessions"][s(note,"sessionId")];
+        s(task,"status")=="waiting" && (note["round"].is_null() || note["round"]==task["round"])
+    }
+    fn display_note(&self,note:&Value)->Value {
+        let mut safe=public_record(note,&self.data["preferences"]);
+        // An unread request from an ended round is history, not a live approval.
+        if s(note,"kind")=="waiting" && !self.pending(note) {
+            safe["kind"]=json!("resolved");
+            safe["title"]=json!("确认请求已结束");
+        }
+        safe
+    }
+    pub fn mail_page(&self, query:&Value) -> Value {
+        const PAGE: usize = 40;
+        let prefs=&self.data["preferences"];
+        let term=short(s(query,"term").trim(),100).to_lowercase();
+        let mut rows:Vec<_>=self.data["letters"].as_array().unwrap().iter()
+            .filter(|v|!b(query,"unread") || !b(v,"read"))
+            .filter(|v|{
+                if term.is_empty(){return true}
+                let safe=self.display_note(v);
+                ["project","title","body","source"].iter().any(|k|s(&safe,k).to_lowercase().contains(&term))
+                    || super::integrations::label(s(v,"source")).to_lowercase().contains(&term)
+            }).collect();
+        if b(prefs,"waitingPriority") {
+            rows.sort_by_key(|v|b(v,"read") || !(self.pending(v)||s(v,"kind")=="error"));
+        }
+        let total=rows.len();
+        let index=(n(query,"page").max(0) as usize).min(total.saturating_sub(1)/PAGE);
+        let letters:Vec<_>=rows.into_iter().skip(index*PAGE).take(PAGE).map(|v|self.display_note(v)).collect();
+        json!({"letters":letters,"page":index,"size":PAGE,"total":total,"revision":self.version})
     }
     pub fn snapshot(&self) -> Value {
         let prefs = &self.data["preferences"];
@@ -583,19 +644,16 @@ impl Postbox {
         } else {
             "idle"
         };
-        let mut letters: Vec<_> = self.data["letters"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|v| public_record(v, prefs))
-            .collect();
-        if b(prefs, "waitingPriority") {
-            letters.sort_by_key(|v| !(s(v, "kind") == "waiting" && !b(v, "read")));
-        }
-        merge(
-            self.data.clone(),
-            &json!({"letters":letters,"sessions":sessions,"unread":unread.len(),"working":working,"waiting":waiting,"pose":pose,"version":self.version}),
-        )
+        // Broadcast only a bounded preview. The inbox requests history separately.
+        let all=self.data["letters"].as_array().unwrap();
+        let important=|v:&Value| b(prefs,"waitingPriority") && (self.pending(v)||s(v,"kind")=="error");
+        let letters:Vec<_>=unread.iter().copied().filter(|v|important(v))
+            .chain(unread.iter().copied().filter(|v|!important(v)))
+            .chain(all.iter().filter(|v|b(v,"read"))).take(40)
+            .map(|v|self.display_note(v)).collect();
+        json!({"letters":letters,"letterCount":all.len(),"sessions":sessions,"preferences":prefs,
+            "unread":unread.len(),"working":working,"waiting":waiting,"pose":pose,"version":self.version,
+            "mailRevision":self.version})
     }
 }
 pub fn plants() -> Value {
@@ -682,7 +740,10 @@ impl Companion {
     }
     pub fn mail(&mut self, note: &Value, at: i64) {
         if !b(note, "demo") {
-            self.award(&format!("mail:{}", s(note, "id")), 1, "mail", 20, at);
+            super::journal::letter(&mut self.data,at,s(note,"kind"));
+            if !self.award(&format!("mail:{}", s(note, "id")), 1, "mail", 20, at) {
+                let _=self.save();
+            }
         }
     }
     pub fn water(&mut self, at: i64) -> bool {

@@ -1,4 +1,4 @@
-// Mushroom Town OpenCode integration v1
+// Mushroom Town OpenCode integration v3
 import { readFile } from "node:fs/promises";
 import { request } from "node:http";
 
@@ -21,6 +21,8 @@ function createReceiver(directory,send=deliver) {
   let queue = Promise.resolve();
   function post(session_id,hook_event_name,extra={}) {
     const data={source:"opencode",session_id,cwd:directory,hook_event_name,...extra};
+    const terminal=globalThis.process?.env?.MUSHROOM_TERMINAL_ID;
+    if(terminal && /^[a-zA-Z0-9-]{1,80}$/.test(terminal)) data.terminal_id=terminal;
     queue=queue.then(()=>send(data)).catch(()=>{});
     return queue;
   }
@@ -53,13 +55,13 @@ function createReceiver(directory,send=deliver) {
     if (type==="message.updated" && p.info?.role==="assistant") {
       if(state.assistant!==p.info.id) state.text="";
       state.assistant=p.info.id;
-      if(p.info.tokens) state.usage.set(p.info.id,p.info.tokens);
+      if(p.info.tokens&&p.info.id) state.usage.set(p.info.id,p.info.tokens);
     }
     if (type==="message.part.updated" && state.assistant && p.part?.messageID===state.assistant &&
         p.part.type==="text" && !p.part.synthetic && !p.part.ignored)
       state.text=String(p.part.text||"").slice(0,2000);
     if (type==="session.text.ended") state.text=String(p.text||"").slice(0,2000);
-    if (type==="session.usage.updated" && p.tokens) state.usage.set("session",p.tokens);
+    if (type==="session.usage.updated" && p.tokens) state.cumulative=p.tokens;
     const aborted=type==="session.execution.interrupted" || (type==="session.error" && p.error?.name==="MessageAbortedError");
     const failed=type==="session.error" || type==="session.execution.failed";
     const ended=type==="session.deleted";
@@ -68,10 +70,17 @@ function createReceiver(directory,send=deliver) {
       if (ended) return post(id,"SessionEnd");
       if (aborted) return post(id,"Interrupt");
       if (failed) return post(id,"StopFailure",{error:"OpenCode 本轮执行失败，请回到会话查看详情。"});
-      const usage={input:0,output:0,scope:state.usage.has("session")?"session":"round"};
-      for(const tokens of state.usage.values()) for(const k of ["input","output"])
-        if(Number.isSafeInteger(tokens[k]) && tokens[k]>0) usage[k]+=tokens[k];
-      return post(id,"Stop",{last_assistant_message:state.text,usage});
+      // Repeated message updates replace the same record. Never add a cumulative
+      // session counter to the individual assistant messages it already covers.
+      const counts=t=>t&&["input","output"].every(k=>Number.isSafeInteger(t[k])&&t[k]>=0);
+      const cumulative=counts(state.cumulative)?{input:state.cumulative.input,output:state.cumulative.output}:undefined;
+      const rounds=[...state.usage.values()].filter(counts);
+      let usage;
+      if(rounds.length&&rounds.some(t=>t.input||t.output)){
+        const sum=k=>rounds.reduce((a,t)=>a+t[k],0);
+        usage={input:sum("input"),output:sum("output"),scope:"round"};
+      }else if(cumulative)usage={...cumulative,scope:"session"};
+      return post(id,"Stop",{last_assistant_message:state.text,usage,cumulative,usageVersion:2});
     }
     return queue;
   };

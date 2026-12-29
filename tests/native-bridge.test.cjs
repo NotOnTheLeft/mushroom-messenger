@@ -1,0 +1,21 @@
+const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
+test('native renderer preserves the complete existing messenger API and waits for event subscriptions',async()=>{
+ const required='codexInstall codexUninstall companionAction companionBuy companionFocus companionOptions demo dragEnd dragStart folder gardenPhone gardenSnapshot gardenStart gardenState gardenStop ignore inbox install menu onAlert onCompanionCommand onGardenControl onPointer onState onTown onUsage preferences privacyAction read readAll readVisible refreshUsage resume snapshot townControl townLoad townPanel townSave uninstall usageActive usageBinary usageMode usageRoot usageSnapshot usageTimezone'.split(' ');
+ const calls=[],listeners=new Map();let finish;
+ const subscribed=new Promise(r=>finish=r);
+ const window={addEventListener(){},__TAURI__:{event:{listen:(name,fn)=>{listeners.set(name,fn);return subscribed;}},core:{invoke:async(name,args)=>{calls.push({name,args});return {unread:0};}}}};
+ vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../src/native-bridge.js'),'utf8'),{window,dispatchEvent(){},CustomEvent:class{}});
+ assert.deepEqual(Object.keys(window.messenger).sort(),[...required,'townTransfer','meetingMode','opencodeSetup','terminalSetup','usageAuto','usagePricing','connectionCheck','autoDock','integrationSetup','onActivity','onEdge','openSession','toolNotify','undock','weatherLocation','weatherSearch','mailPage','storageInfo','copyDiagnostics'].sort());
+ let value;window.messenger.onState(v=>value=v);
+ const result=window.messenger.snapshot();assert.equal(calls.length,0);finish();await result;
+ assert.equal(calls[0].name,'messenger_request');assert.equal(calls[0].args.channel,'snapshot');
+ assert.equal(calls[0].args.mode,'invoke');
+ await window.messenger.townTransfer('export');
+ await window.messenger.meetingMode(true);
+ assert.deepEqual(calls.slice(1).map(c=>[c.args.channel,c.args.args[0]]),[['town-transfer','export'],['meeting-mode',true]]);
+ await window.messenger.mailPage({page:2,term:'demo'});
+ await window.messenger.storageInfo();await window.messenger.copyDiagnostics();
+ assert.deepEqual(calls.slice(-3).map(c=>c.args.channel),['mail-page','storage-info','copy-diagnostics']);
+ assert.equal(calls.at(-3).args.args[0].page,2);
+ listeners.get('state')({payload:{unread:2}});assert.equal(value.unread,2);
+});

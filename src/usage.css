@@ -90,3 +90,9 @@
 .usage-day-selection{padding:10px 0;margin:0 0 10px;border-top:1px solid #e7e1d2;max-height:360px;overflow:auto}
 .usage-day-selection h3{font-size:14px;margin:0}
 .usage-day-selection button{font-size:12px;padding:4px 9px}
+
+#usageTool{max-width:165px;border:1px solid #e1cfae;border-radius:10px;padding:7px 10px;background:#fffaf0;color:#593b28;font:inherit;font-size:13px}
+#usageToolTotals:not([hidden]){display:flex;gap:6px;flex-wrap:wrap;margin:10px 0 8px}
+#usageToolTotals button{font-size:12px;font-variant-numeric:tabular-nums;padding:5px 10px;color:#45603b;border:1px solid #d8dfbd;background:#f2f5e6;border-radius:12px}
+#usageToolTotals button:hover{background:#e4ebd6}
+#usageTool[hidden],#usageToolTotals[hidden]{display:none}

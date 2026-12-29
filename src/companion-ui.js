@@ -19,7 +19,7 @@
  function render(s){if(!s)return;current=s;const p=s.preferences||{},c=s.companion;
   for(const id of ['saveSummaries','redactSecrets','hideProjects','groupLetters','waitingPriority','quietEnabled','urgentBypass'])$(id).checked=p[id]===true;
   for(const id of ['quietStart','quietEnd','retentionDays'])if(document.activeElement!==$(id))$(id).value=String(p[id]??(id==='retentionDays'?0:id==='quietStart'?'23:00':'08:00'));
-  say('privacyOverview','本机有 '+s.letters.length+' 封来信、'+s.sessions.length+' 个会话状态。数据目录：'+(s.privacy?.dataDirectory||'本机用户数据目录')+'。手机服务'+(s.privacy?.phoneEnabled?'已开启':'已关闭')+'，'+(s.privacy?.phoneConnected?'有已配对手机':'当前无已配对手机')+'。消息与用量缓存为本机明文文件，请勿复制整个目录给他人。');
+  say('privacyOverview','本机有 '+(s.letterCount??s.letters.length)+' 封来信、'+(s.working+s.waiting)+' 个进行中的任务。数据目录：'+(s.privacy?.dataDirectory||'本机用户数据目录')+'。手机服务'+(s.privacy?.phoneEnabled?'已开启':'已关闭')+'，'+(s.privacy?.phoneConnected?'有已配对手机':'当前无已配对手机')+'。消息与用量缓存为本机明文文件，请勿复制整个目录给他人。');
   const hooks=s.codexHooks||{};say('codexHookState',hooks.installed?'配置已写入':'尚未配置');say('codexHookPath',hooks.file||'使用 Codex 数据目录中的 hooks.json');say('codexHookEvents','已配置事件：'+(hooks.events?.join('、')||'无'));$('codexUninstall').disabled=!hooks.installed;
   if(!c)return;
   if(p.scale&&p.scale!==lastScale){
@@ -56,7 +56,7 @@
  for(const [id,action]of [['focusStart','start'],['focusPause','pause'],['focusResume','resume'],['focusBreak','break'],['focusStop','stop']])$(id).onclick=()=>run(()=>window.messenger.companionFocus(action,{minutes:Number($('focusMinutes').value),breakMinutes:Number($('breakMinutes').value)}));
  for(const id of ['saveSummaries','redactSecrets','hideProjects','groupLetters','waitingPriority','quietEnabled','urgentBypass'])$(id).onchange=e=>run(()=>window.messenger.preferences({[id]:e.target.checked}),'privacyStatus');
  for(const id of ['quietStart','quietEnd','retentionDays'])$(id).onchange=e=>run(()=>window.messenger.preferences({[id]:id==='retentionDays'?Number(e.target.value):e.target.value}),'privacyStatus');
- for(const b of document.querySelectorAll('[data-privacy]'))b.onclick=async()=>{const result=await run(()=>window.messenger.privacyAction(b.dataset.privacy),'privacyStatus');if(result?.ok&&b.dataset.privacy==='revokePhone'){say('privacyStatus','手机连接已关闭，旧连接已失效。');window.GardenUI?.refresh();}};
+ for(const b of document.querySelectorAll('[data-privacy]'))b.onclick=async()=>{const result=await run(()=>window.messenger.privacyAction(b.dataset.privacy),'privacyStatus');if(result?.ok&&typeof showStorage==='function')showStorage();if(result?.ok&&b.dataset.privacy==='revokePhone'){say('privacyStatus','手机连接已关闭，旧连接已失效。');window.GardenUI?.refresh();}};
  for(const b of document.querySelectorAll('[data-touch]'))b.onclick=()=>window.messenger.companionAction(b.dataset.touch);
  $('studioIdle').onchange=e=>run(()=>window.messenger.preferences({idleMotion:e.target.checked}),'studioStatus');
  $('persistentGarden').onchange=e=>run(()=>window.messenger.companionOptions({persistentGarden:e.target.checked}));$('actionFrequency').onchange=e=>run(()=>window.messenger.companionOptions({actionFrequency:e.target.value}),'studioStatus');

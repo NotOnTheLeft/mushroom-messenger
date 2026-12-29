@@ -3,6 +3,7 @@ if (!$global:MushroomOriginalPrompt) {
     $global:MushroomLastId = (Get-History -Count 1).Id
 }
 $global:MushroomMode = '@MODE@'
+$env:MUSHROOM_TERMINAL_ID = [guid]::NewGuid().ToString('N')
 function global:prompt {
     $success = $?
     $previousExit = $global:LASTEXITCODE
@@ -15,6 +16,10 @@ function global:prompt {
         $tool = 'other'
         if ($item.CommandLine -match '^\s*([a-zA-Z0-9_-]+)(?:\.(?:exe|cmd|ps1))?(?:\s|$)') {
             $name = $Matches[1].ToLowerInvariant()
+            if ($name -eq 'gh' -and $item.CommandLine -match '^\s*gh(?:\.exe)?\s+copilot(?:\s|$)') { $name = 'copilot' }
+            if ($name -eq 'kimi-code') { $name = 'kimi' }
+            if ($name -eq 'qwen-code') { $name = 'qwen' }
+            if ($name -eq 'kiro') { $name = 'kiro-cli' }
             if ($name -in 'claude','codex') { return $promptText }
             if ($name -in 'opencode','gemini','aider','qwen','copilot','cursor-agent','kiro-cli','goose','kimi','cline','vibe','crush','amp','pi','curl') { $tool = $name }
         }
@@ -24,6 +29,6 @@ function global:prompt {
         }
         $code = if ($success -and $item.ExecutionStatus -eq 'Completed') { 0 } else { 'failed' }
         & @EXE@ --hook --source terminal --connection @CONNECTION@ --tool $tool --seconds $seconds --result $code | Out-Null
-    } catch {} finally { $global:LASTEXITCODE = $previousExit }
+    } catch {} finally { $env:MUSHROOM_TERMINAL_ID = [guid]::NewGuid().ToString('N'); $global:LASTEXITCODE = $previousExit }
     return $promptText
 }

@@ -32,6 +32,11 @@ fn body(raw: Value, source: &str) -> Option<Vec<u8>> {
             filtered.insert(key.into(), value.clone());
         }
     }
+    if let Ok(id)=std::env::var("MUSHROOM_TERMINAL_ID") {
+        if id.len()<=80 && id.bytes().all(|c|c.is_ascii_alphanumeric() || c==b'-') {
+            filtered.insert("terminal_id".into(),json!(id));
+        }
+    }
     filtered.insert("source".into(), json!(source));
     serde_json::to_vec(&filtered).ok()
 }
@@ -90,7 +95,16 @@ pub fn run(args: &[String]) -> bool {
         }
         return true;
     }
-    if matches!(source, "claude" | "codex") {
+    if matches!(source,"aider"|"kiro"|"cline") && option("--event")==Some("completed") {
+        if let Some(connection)=option("--connection"){
+            let data=json!({"source":source,"session_id":crate::core::models::id(),"hook_event_name":"Stop",
+                "cwd":std::env::current_dir().ok(),"last_assistant_message":format!("{} 已完成本轮任务。",crate::core::integrations::label(source))});
+            let _=relay(data.to_string().as_bytes(),Path::new(connection),source);
+        }
+        return true;
+    }
+    let extra=crate::core::integrations::TOOLS.contains(&source);
+    if matches!(source, "claude" | "codex") || extra {
         if let Some(connection) = option("--connection") {
             let (tx, rx) = mpsc::channel();
             std::thread::spawn(move || {
@@ -104,13 +118,20 @@ pub fn run(args: &[String]) -> bool {
                 }
             });
             if let Ok(input) = rx.recv_timeout(Duration::from_millis(650)) {
-                let _ = relay(&input, Path::new(connection), source);
+                if extra {
+                    if let Some(data)=serde_json::from_slice(&input).ok().and_then(|v|
+                        crate::core::integrations::normalize(source,option("--event")?,&v)){
+                        let _=relay(data.to_string().as_bytes(),Path::new(connection),source);
+                    }
+                }else{
+                    let _ = relay(&input, Path::new(connection), source);
+                }
             }
         }
     }
     // An empty object is the complete Codex response, including on failure.
     // No input field is ever echoed as a tool permission or approval response.
-    if source == "codex" {
+    if matches!(source,"codex"|"gemini") {
         let _ = std::io::stdout().write_all(b"{}\n");
     }
     true

@@ -35,7 +35,7 @@ class FarmSocial{
   }
   if(!spots.length)return null;
   const {i,left}=spots[Math.floor(this.random()*spots.length)];
-  this.event={i,left,visit,start:now,mode:s.mode,kind:s.beds[i],next:s.beds[i+1]};
+  this.event={i,left,visit,special:!visit&&this.random()<.07,start:now,mode:s.mode,kind:s.beds[i],next:s.beds[i+1]};
   return {...this.event,age:0}
  }
  static bed(e,i){
@@ -55,17 +55,22 @@ class FarmSocial{
   const size=1-(e.mode===1 && e.i===4 && !left ? .5 : .32)*u;
   const clearance=e.mode===1?Math.max(0,1-Math.abs(x-298)/115):0;
   const feet=277+(265-height+23-277)*u;
-  const pace=Math.sin(t*Math.PI/235);
-  let sprite,flip;
+  let sprite,flip,angle=0,flight=0;
   if(out||back){
-   sprite=f<.11?18:Math.abs(pace)>.69?19:20;flip=back?dest<home:dest>home
+   // Both boots rest on the leaf throughout the ride. Turn to face the
+   // mushroom only as the leaf settles, not with every change of height.
+   const glide=Math.sin(Math.PI*f);
+   const arch=.5-.5*Math.cos(clearance*Math.PI);
+   sprite=27;
+   flip=f>.9?left:back?dest<home:dest>home;
+   angle=(dest>home?1:-1)*(back?-1:1)*glide*.042;
+   flight=12*glide*glide+arch*65*Math.sin(Math.PI*Math.min(.5,2*f,2*(1-f)))**2
   }else{
    sprite=t<2080||t>3450?27:t<2480||t>2920?28:29;flip=left
   }
-  const flight=out||back?8*Math.abs(pace)+clearance*65:0;
   const y=feet-flight;
   // Leave room for tall pins while passing the mailbox.
-  return {x,y,size:Math.min(size,(y-14)/210),sprite,flip}
+  return {x,y,size:Math.min(size,(y-14)/210),sprite,flip,angle}
  }
  static perch(g,v,age){
   // The courier rides a little leaf above the beds, including at the open edge.
@@ -80,10 +85,36 @@ class FarmSocial{
   g.lineWidth=1.6;g.beginPath();g.moveTo(-40,0);g.quadraticCurveTo(5,8,32,-6);g.stroke();
   g.restore()
  }
+ static season(g,now,width,night){
+  const season=Math.floor((new Date(now).getMonth()+1)%12/3);
+  const colors=['#fff8e9','#ffafa4','#ffe784','#e78939'];
+  const t=now/1000;
+  g.save();
+  for(let i=0;i<4;i++){
+   const u=(t/13+i*.257)%1,x=(width*(.17+i*.211))+Math.sin(t*.8+i*7)*21;
+   const y=season===2?218+Math.sin(t*1.8+i*8)*11:135+125*u;
+   g.save();g.translate(x,y);g.rotate(t+i);
+   g.globalAlpha=Math.sin(Math.PI*u)*(night?.9:.66);g.fillStyle=colors[season];
+   if(season===2){g.shadowBlur=8;g.shadowColor=colors[2]}
+   g.beginPath();g.ellipse(0,0,season===3?6:3,season===1?5:2.4,0,0,Math.PI*2);g.fill();
+   g.restore()
+  }
+  g.restore()
+ }
  static heart(g,e,height){
   const f=(e.age-(e.visit?2780:870))/1300;
   if(f<=0||f>=1)return;
   const x=FarmSocial.bedX(e.mode,e.i)+(e.visit?(e.left?-19:19):e.mode===1?36:27);
+  if(e.special){
+   // A pair of neighbors pass a glowing spore back and forth.
+   g.save();g.translate(x,252-height);g.globalAlpha=Math.sin(f*Math.PI);
+   for(let i=0;i<6;i++){
+    const p=f*Math.PI*2-i*.17;
+    g.fillStyle=i?'#ffce55':'#fffadf';g.shadowColor='#ffba32';g.shadowBlur=9;
+    g.beginPath();g.arc(-Math.cos(p)*(e.mode===1?36:27),-6-Math.abs(Math.sin(p))*32,5-i*.75,0,Math.PI*2);g.fill()
+   }
+   g.restore();return
+  }
   g.save();g.translate(x,256-height-39*f);g.globalAlpha=Math.min(1,f*6,(1-f)*4);
   g.scale(1+.12*Math.sin(f*12),1+.12*Math.sin(f*12));
   g.beginPath();g.moveTo(0,9);g.bezierCurveTo(-24,-6,-7,-17,0,-7);g.bezierCurveTo(7,-17,24,-6,0,9);

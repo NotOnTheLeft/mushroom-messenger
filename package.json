@@ -1,10 +1,14 @@
 {
   "name": "mushroom-messenger-desktop",
-  "version": "3.0.2",
+  "version": "3.1.0",
   "private": true,
   "scripts": {
     "build": "python build/prepare-native.py",
-    "tauri": "tauri",
+    "postbuild": "python build/gitlab_sync.py",
+    "build:windows": "pwsh -NoProfile -File build/windows-local.ps1",
+    "finish:mac": "python build/finish-mac.py",
+    "sync:gitlab": "python build/gitlab_sync.py --retry",
+    "tauri": "python build/run-tauri.py",
     "test": "node --test tests/*.test.cjs"
   },
   "devDependencies": {

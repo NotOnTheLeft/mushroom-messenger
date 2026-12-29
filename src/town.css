@@ -71,7 +71,11 @@
 #mailPreview button{font:inherit;font-weight:600;line-height:1.2;min-height:5.6vw;border:1px solid #bb9767;border-radius:4vw;color:#663d24;background:#ffebc1;cursor:pointer;padding:0 1.65vw;white-space:nowrap}
 #mailPreview button:disabled{opacity:.42;cursor:default}
 #mailPreview button:not(:disabled):hover{filter:brightness(.92)}
-#mailPreview #mailRead{margin-left:auto;color:white;background:#557947;border-color:#456837}
+#mailPreview footer{gap:.55vw}
+#mailPreview footer button{white-space:nowrap;padding:0 1vw}
+#mailPreview #mailResume{margin-left:auto}
+#mailPreview #mailResume[hidden]+#mailRead{margin-left:auto}
+#mailPreview #mailRead{color:white;background:#557947;border-color:#456837}
 #mailPreview #mailPrev,#mailPreview #mailNext{padding:0;width:4.8vw;border:none;font-size:1.25em;background:#f3e5c9}
 #mailIndex{font-size:.86em;white-space:nowrap;font-variant-numeric:tabular-nums}
 @media(max-width:315px){#mailPreview{font-size:3.2vw}#mailPreview button{padding:0 1.3vw}}
@@ -80,6 +84,60 @@
 /* Open towards the desktop, with the pointer aligned to the envelope. */
 #mailPreview[data-edge="left"],#mailPreview[data-edge="right"]{width:76%;height:93%}
 #mailPreview[data-edge="left"]{left:19%;right:auto}
+#mailPreview[data-edge="work"]{width:74%;right:14%}
+#mailPreview[data-edge="town"]{left:1.5%;right:auto}
+#mailPreview[data-edge="work"]::after,#mailPreview[data-edge="town"]::after{left:auto;right:-1.5vw;top:9%;bottom:auto;transform:rotate(45deg)}
 #mailPreview[data-edge="right"]{right:19%}
 #mailPreview[data-edge="left"]::after,#mailPreview[data-edge="right"]::after{top:9%;bottom:auto}
 #mailPreview[data-edge="right"]::after{left:auto;right:-1.5vw;transform:rotate(45deg)}
+/* The meter stays anchored as its details open inward over the growth track. */
+#tokenMeter{
+ position:absolute;right:15px;bottom:1px;height:31px;max-width:728px;min-width:185px;
+ display:flex;align-items:center;justify-content:center;gap:9px;box-sizing:border-box;
+ padding:0 11px;border:2px solid #905228;border-radius:18px;cursor:pointer;
+ background:linear-gradient(#fffae9,#ffedc6);color:#653921;
+ box-shadow:inset 0 -2px #eab873,0 1px 1px #71361140;
+ white-space:nowrap;font:600 16px/1 "Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums;
+}
+#tokenMeter[hidden],#tokenMeter .detail,#tokenMeter.expanded .short,
+#tokenMeter[data-place^=edge] .short{display:none}
+#tokenMeter b{color:#375e32;font-weight:800}
+#tokenMeter i{display:block;position:relative;width:4px;height:11px;border-radius:2px;background:#436d3e;margin:0 6px}
+#tokenMeter i::before,#tokenMeter i::after{content:"";position:absolute;bottom:0;width:4px;border-radius:2px;background:inherit}
+#tokenMeter i::before{left:-6px;height:7px}
+#tokenMeter i::after{right:-6px;height:15px}
+#tokenMeter[data-place=work]{right:36px}
+#tokenMeter[data-place^=edge]{bottom:6px;right:7px;min-width:34px;height:34px;padding:0 7px}
+#tokenMeter[data-place=edge-left]{right:auto;left:7px}
+#tokenMeter.expanded .detail{display:flex}
+#tokenMeter .detail span+span{border-left:1px solid #d59a5a;padding-left:11px;margin-left:11px}
+#tokenMeter .detail span:last-child b{color:#874525}
+@media(max-width:540px){
+ #tokenMeter{height:35px;font-size:19px;min-width:192px}
+ #tokenMeter .meterName{font-size:17px}
+ #tokenMeter[data-place^=edge]{min-width:39px;height:39px}
+}
+@media(max-width:390px){
+ #tokenMeter{font-size:21px}
+ #tokenMeter.expanded{font-size:19px}
+ #tokenMeter .detail span+span{padding-left:8px;margin-left:8px}
+}
+
+#tokenMeter .toolDetails{display:none}
+#tokenMeter.expanded .toolDetails:not(:empty){
+ display:flex;flex-wrap:wrap;gap:6px 18px;position:absolute;bottom:100%;right:0;
+ width:max-content;max-width:646px;box-sizing:border-box;padding:8px 15px;
+ background:#fff5d9;color:#42643c;border:2px solid #955b31;border-radius:16px;
+}
+#tokenMeter[data-place=edge-left] .toolDetails{left:0;right:auto}
+#tokenMeter .short{display:flex;align-items:baseline;gap:6px}
+#tokenMeter .short b{font-size:17px}
+#tokenMeter.expanded{max-width:712px}
+@media(max-width:540px){
+ #tokenMeter .short b{font-size:19px}
+ #tokenMeter .short{gap:5px}
+}
+
+#tokenMeter{transition:opacity .65s ease}
+#tokenMeter.quiet:not(.expanded):not(:hover):not(:focus-visible){opacity:.56}
+@media(prefers-reduced-motion:reduce){#tokenMeter{transition:none}}

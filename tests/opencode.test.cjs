@@ -60,3 +60,13 @@ test('opencode settings show installation and most recent event separately',asyn
  await nodes.ocRemove.onclick();
  assert.equal(nodes.ocState.textContent,'尚未配置');
 });
+
+test('a session snapshot and repeated message updates are never added together',async()=>{
+ const {out,emit}=await harness();
+ await emit('session.status',{status:{type:'busy'}});
+ for(const input of [8,20])await emit('message.updated',{info:{role:'assistant',id:'m',tokens:{input,output:4}}});
+ await emit('session.usage.updated',{tokens:{input:100,output:20}});
+ await emit('session.idle');
+ assert.deepEqual(out.at(-1).usage,{input:20,output:4,scope:'round'});
+ assert.deepEqual(out.at(-1).cumulative,{input:100,output:20});
+});

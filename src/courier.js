@@ -1,20 +1,42 @@
 'use strict';
 // Position relative to the messenger's home, in the original 520 x 600 space.
-// Both profile pairs face their natural direction in companion mode.
-function courierSteps(v,u,from,to,initial,final,returning){
- const dir=Math.sign(to-from),step=u<.5?0:1,local=u*2-step;
- const air=Math.max(0,Math.min(1,(local-.18)/.65));
- const lift=4*air*(1-air),progress=(step+air)*.5;
- const bend=local<.18?Math.sin(Math.PI*local/.18):local>.83?Math.sin(Math.PI*(local-.83)/.17):0;
- v.x=from+(to-from)*progress;
+// The mailbox is less than one body width away. One short bound is enough.
+// The longer shelter path can repeat the same contact cycle without stopping.
+function courierSteps(v,u,from,to,initial,final,returning,bounds=1){
+ const distance=to-from,dir=Math.sign(distance);
+ const progress=u*u*(3-2*u);
+ v.x=from+distance*progress;
  v.size=initial+(final-initial)*progress;
- v.y=-10*lift;
- v.angle=dir*(.032*lift+.014*bend);
- v.squash=1-.035*bend;
+ const cycle=u*bounds,phase=cycle%1;
+ const pulse=(center,width)=>{
+  const f=Math.abs(phase-center)/width;
+  return f>=1?0:.5+.5*Math.cos(f*Math.PI)
+ };
+ const push=pulse(.14,.12),land=pulse(.82,.105);
+ const air=Math.max(0,Math.min(1,(phase-.22)/.52));
+ const strength=Math.min(1,Math.abs(distance)/85);
+ const lean=4*progress*(1-progress);
+ v.lift=4*air*(1-air)*30*v.size*strength;
+ v.y=-v.lift;
+ v.angle=dir*strength*(.041*lean+.013*push-.012*land);
+ v.squash=1+strength*(-.037*push+.012*pulse(.28,.095)-.032*land+.006*pulse(.94,.06));
+
+ // Body and feet always come from the same drawing. Use the extended
+ // pose only in flight, never while the supporting boot is planted.
+ const extended=air>.23&&air<.76&&strength>.35;
  v.flip=returning?dir<0:dir>0;
- if(returning)v.sprite=u>.92?5:lift>.46?22:23;
- else v.sprite=u<.15?18:u>.91?21:lift>.46?19:20;
- if(v.sprite===5)v.flip=false
+ if(returning){
+  v.sprite=extended?22:23;
+  if(u>=.7){
+   v.sprite=2;v.flip=false;
+   // The raised letter pose has its sole 18px higher in the atlas.
+   const contact=Math.min(1,(u-.7)/.12);
+   v.y+=18*contact*contact*(3-2*contact)
+  }
+ }else if(cycle<.17||cycle>=bounds-.23){
+  const turningFromHome=dir>0?cycle<.17:cycle>=bounds-.23;
+  v.sprite=turningFromHome?18:21
+ }else v.sprite=extended?19:20
 }
 const stoolAfter=90000;
 function waitOnStool(v,elapsed){
@@ -37,56 +59,74 @@ function knock(v,t){
 }
 class CourierMotion{
  constructor(){this.reset()}
- reset(){this.phase='';this.at=0;this.x=0;this.from=0;this.size=1;this.fromSize=1;this.id=null}
+ reset(){this.phase='';this.at=0;this.x=0;this.from=0;this.size=1;this.fromSize=1;this.lift=0;this.fromLift=0;this.id=null}
  sample(ms,pose,mode=1,id=null,focus=false){
   const ease=v=>{v=Math.max(0,Math.min(1,v));return v*v*(3-2*v)};
   const phase=focus?'focus':pose;
   if(phase!==this.phase||this.mode!==mode||(this.id!==id&&(phase!=='waiting'||id!=null))){
-   this.at=ms;this.from=this.x;this.fromSize=this.size;this.phase=phase;this.mode=mode;this.id=id;
+   this.at=ms;this.from=this.x;this.fromSize=this.size;this.fromLift=this.lift;this.phase=phase;this.mode=mode;this.id=id;
   }
   const t=Math.max(0,ms-this.at),side=1;
-  const v={sprite:0,x:0,y:0,angle:0,size:1,flip:false,squash:1,stage:'home',text:'',t};
+  const v={sprite:0,x:0,y:0,lift:0,angle:0,size:1,flip:false,squash:1,stage:'home',text:'',t};
   if(phase==='working'){
-   const f=ease((t-480)/1120),target=side*[0,118,72][mode];
+   const start=mode?300:480,arrive=mode?1080:1600;
+   const u=(t-start)/(arrive-start),f=ease(u),target=side*[0,118,72][mode];
    v.x=this.from+(target-this.from)*f;
    v.size=this.fromSize+((mode ? .86 : .94)-this.fromSize)*f;
-   if(t<480){
-    v.stage='depart';v.sprite=14;v.angle=.05*Math.sin(t/80)
-   }else if(t<1600){
+   if(t<start){
+    v.stage='depart';v.sprite=14;v.angle=.038*Math.sin(2*Math.PI*t/start);
+   }else if(t<arrive){
     v.stage='walk';v.sprite=mode?0:7;
-    if(mode&&Math.abs(target-this.from)>1) courierSteps(v,(t-480)/1120,this.from,target,this.fromSize,.86,false);
+    if(mode&&Math.abs(target-this.from)>1) courierSteps(v,u,this.from,target,this.fromSize,.86,false);
     else v.angle=.035*Math.sin(f*Math.PI*2)
    }else{
-    const cycle=(t-1600)%12000;
+    const cycle=(t-arrive)%12000;
     v.stage='wait';v.sprite=cycle<5300?0:cycle<8500?3:mode===0?7:0;
     if(mode&&cycle<1250){v.sprite=21;v.flip=side>0}
     else if(mode&&cycle<1560){v.sprite=18;v.flip=side>0}
     v.watch=cycle>=5300&&cycle<8500;
     v.y=-4*Math.sin(cycle/300);v.angle=.045*Math.sin(cycle/410)
    }
-   v.text=t<1600?['我看看邮包！','我去取信啦！','去小屋取信啦！'][mode]:
-    ['正在等回信','信到了吗？','让我再瞧瞧…'][Math.floor((t-1600)/6000)%3]
+   v.text=t<arrive?['我看看邮包！','我去取信啦！','去小屋取信啦！'][mode]:
+    ['正在等回信','信到了吗？','让我再瞧瞧…'][Math.floor((t-arrive)/6000)%3]
    if(t>=stoolAfter)waitOnStool(v,t-stoolAfter)
   }else if(phase==='delivered'){
-   const f=ease((t-500)/1050);
+   const home=mode?1240:1550,hasRoute=mode&&Math.abs(this.from)>1;
+   const u=(t-500)/(home-500),f=ease(u);
    v.x=this.from*(1-f);v.size=this.fromSize*(1-f)+f;
-   v.stage=t<500?'collect':t<1550?'return':'present';
+   v.stage=t<500?'collect':t<home?'return':'present';
    v.sprite=t<500?7:t<2450?2:5;
-   if(t<500&&mode&&Math.abs(this.from)>1){
-    v.sprite=t<230?21:18;v.flip=side>0
+   if(t<500&&hasRoute){
+    v.sprite=t<230?21:18;v.flip=t<230
    }
-   if(t>=500&&t<1550){
-    if(Math.abs(this.from)>1)courierSteps(v,(t-500)/1050,this.from,0,this.fromSize,1,true);
+   if(t>=500&&t<home){
+    if(hasRoute)courierSteps(v,u,this.from,0,this.fromSize,1,true);
     else v.sprite=5
-   }
-   else if(t>=1550&&t<2450)v.y=-15*Math.sin((t-1550)*Math.PI/900);
-   if(t<540)v.flight=ease(t/540)
+   }else if(t>=home&&hasRoute){
+    // Raise the letter once, then rest on both boots.
+    if(t<home+480)v.y=18;
+    else{v.sprite=5;v.squash-=.04*(1-ease((t-home-480)/150))}
+   }else if(t>=home&&t<2450)v.y=-15*Math.sin((t-home)*Math.PI/(2450-home));
+   if(t<540)v.flight=ease(t/540);
+   if(t>=3200&&t<4610){v.sprite=14;v.angle=.078*Math.sin((t-3200)*Math.PI/235)}
   }else if(phase==='focus'){v.sprite=10;v.size=.86;v.stage='focus'}
   else if(phase==='waiting'||phase==='error'){
    v.sprite=phase==='waiting'?3:4;v.stage=phase;v.angle=0;
-   if(phase==='waiting')knock(v,t)
+   if(phase==='waiting')knock(v,t);
+   else {const worry=Math.max(0,1-t/3000);v.angle=.046*Math.sin(t/66)*worry;v.y=-9*Math.abs(Math.sin(t/180))*worry}
   }else if(phase==='holding'){v.sprite=5;v.stage='holding'}
-  this.x=v.x;this.size=v.size;return v
+  if((phase==='waiting'||phase==='error'||phase==='idle')&&t<340){
+   const u=ease(t/340);
+   v.x=this.from*(1-u);v.size=this.fromSize+(1-this.fromSize)*u;
+   v.y-=Math.min(9,Math.abs(this.from)*.1)*Math.sin(Math.PI*u);
+  }
+  // A short job may finish in mid-air. Let the courier touch down
+  // from the current height as the letter flies in.
+  if(this.fromLift>0&&t<140){
+   const remaining=this.fromLift*(1-ease(t/140));
+   v.lift+=remaining;v.y-=remaining
+  }
+  this.x=v.x;this.size=v.size;this.lift=v.lift;return v
  }
 }
 function drawParcel(g,x,y,angle,paper='#fff1be',seal='#ce442c'){

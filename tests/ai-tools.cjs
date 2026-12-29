@@ -1,0 +1,32 @@
+'use strict';
+const assert=require('node:assert/strict');
+const tools=require('../src/ai-tools');
+const pricing=require('../src/usage-pricing');
+const make=(tool,total,model)=> {
+ const date='2026-09-01';
+ const row={name:model,total,input:total-10,cached:25,output:10,records:1,reasoning:0};
+ const today={...row,date,models:[row],sessions:[{id:'demo',...row}],sessionCount:1};
+ return {tool,today,todayDate:date,days:[today],status:'ready',mode:'device',scannedAt:1,coverage:{files:1},
+  all:{total},timeZone:'UTC',root:'/demo'};
+};
+const raw=make('codex',100,'gpt-5.4');
+raw.otherTools=[make('claude',150,'claude-sonnet-4-6'),make('gemini',300,'gemini-4-carbon')];
+const merged=tools.select(raw,'all');
+assert.equal(merged.all.total,550);
+assert.equal(merged.days[0].records,3);
+assert.equal(merged.today.total,550);
+assert.equal(merged.today.sessions.length,3);
+assert.equal(merged.today.models[0].tool,'gemini');
+assert.equal(pricing.estimateDay(merged.today).priced,3);
+assert.equal(pricing.modelCost({input:100,cached:30,cacheWrite:20,output:10,name:'claude-sonnet-4-6'}),384/1e6);
+assert.equal(pricing.modelCost({input:100,cached:30,cacheMissingRecords:1,output:10,name:'gpt-5.4'}),null);
+assert.equal(tools.select(raw,'claude').today.total,150);
+assert.equal(tools.select({...raw,mode:'account'},'all').today.total,100);
+assert.equal(tools.select(raw,'all').today.total,550);
+assert.equal(raw.today.total,100);
+assert.equal(tools.bound({codexHooks:{installed:false},hooks:{installed:true}},'codex'),false);
+assert.equal(tools.bound({codexHooks:{installed:false},hooks:{installed:true}},'claude'),true);
+assert.equal(tools.bound({toolHooks:{gemini:{installed:true}}},'gemini'),true);
+assert.equal(tools.bound({},'opencode'),false);
+console.log('AI tools: local totals, filters, account isolation, source gates and price coverage OK.');
+module.exports=raw;

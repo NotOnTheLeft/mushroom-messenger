@@ -25,10 +25,10 @@
    work.previewTime=time;
    const phase=time<7000?'working':time<10000?'delivered':'holding';
    const v=work.sample(time,phase,1);
-   g.save();g.translate(260+v.x*.57,561+v.y);g.rotate(v.angle);g.scale(v.size*.88*(v.flip?-1:1),v.size*.88*v.squash);
+   g.save();g.translate(260+(v.x-48)*.88,561+v.y);g.rotate(v.angle);g.scale(v.size*.88*(v.flip?-1:1),v.size*.88*v.squash);
    Forest.draw(g,v.sprite,{kind:'idle'},ms,null,0,response.sample(ms,{tilt:v.angle,altitude:-v.y}));courierDetail(g,v);g.restore();
    if(v.flight!=null){
-    courierFlight(g,{...v,x:v.x*.57},1,.88,true)
+    courierFlight(g,{...v,x:(v.x-48)*.88},1,.88,true)
    }
    g.save();g.translate(0,-48);SpeechBubble.draw(g,{text:v.text||'你的信到了！'});g.restore()
   }else if(mode==='coffee'){

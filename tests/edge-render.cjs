@@ -2,6 +2,22 @@
 const assert=require('node:assert/strict'),path=require('node:path');
 const {chromium}=require('./browser-runtime.cjs');
 const Town=require('../src/town');
+const {AutoEdge}=require('../src/edge-motion');
+const auto=new AutoEdge(0);
+assert.equal(auto.reason(299999),null);
+assert.equal(auto.reason(300000),'idle');
+auto.reset(0,60000);
+for(let time=0;time<69000;time+=1000)auto.activity(time);
+assert.equal(auto.reason(69000),null);
+auto.activity(69000);
+assert.equal(auto.reason(69000),'work');
+assert.equal(auto.reason(83000),null);
+auto.reset(0);
+for(let i=0;i<5;i++){
+ auto.pointer(i*500,true,100,130);
+ auto.pointer(i*500+200,false,103,135);
+}
+assert.equal(auto.reason(3000),null);
 (async()=>{
  const browser=await chromium.launch({headless:true});
  try{
@@ -9,7 +25,7 @@ const Town=require('../src/town');
   const errors=[];
   page.on('pageerror',e=>{errors.push(e.message);console.error(e.message)});
   await page.addInitScript(town=>{
-   const sample={pose:'idle',preferences:{sound:false,idleMotion:true},unread:0,letters:[],companion:{town,focus:{phase:'idle'},leaves:40}};
+   const sample={pose:'idle',preferences:{sound:false,idleMotion:true,autoDock:false},unread:0,letters:[],companion:{town,focus:{phase:'idle'},leaves:40}};
    window.deliver=()=>{
     sample.letters=['fresh','boxed'].map(id=>({id,title:'本轮回复结束',project:'demo',source:'codex',body:id==='fresh'?'更新完成，点击下一封查看更早的回复。':'已进入农场邮箱',read:false}));
     sample.unread=2;sample.mailboxIds=['boxed'];sample.pose='holding';
@@ -17,7 +33,11 @@ const Town=require('../src/town');
     frame(performance.now(),false);
    };
    const raf=window.requestAnimationFrame.bind(window);
-   window.requestAnimationFrame=fn=>raf(ms=>{if(!window.freeze||fn.name!=='frame')fn(ms)});
+   // Hold the shared clock while rendering specific poses at fixed timestamps.
+   window.requestAnimationFrame=fn=>raf(function step(ms){
+    if(window.freeze&&fn.name==='paint')raf(step);
+    else fn(ms)
+   });
    const alerts=[];window.alertPet=n=>alerts.forEach(fn=>fn(n));
    window.messenger={snapshot:async()=>structuredClone(sample),readAll:async ids=>{
     sample.letters.forEach(n=>{if(ids.includes(n.id))n.read=true});
@@ -25,6 +45,7 @@ const Town=require('../src/town');
    },townLoad:async()=>({town,leaves:40}),townSave:async()=>40,
     onState:()=>{},onTown:fn=>window.mode=v=>fn({action:'mode',value:v}),onAlert:fn=>alerts.push(fn),onEdge:fn=>window.dock=fn,
     onPointer:fn=>window.track=fn,ignore:v=>window.pass=v,inbox:()=>window.opened=true,menu:()=>{},
+    autoDock:async()=>{window.requests=(window.requests||0)+1;return true},undock:()=>window.undocks=(window.undocks||0)+1,
     dragStart:x=>window.anchor=x,dragEnd:()=>window.finished=true};
   },{...new Town().s,mode:1,hat:-1});
   await page.route('http://town.test/**',route=>{
@@ -127,7 +148,7 @@ const Town=require('../src/town');
    if(kind==='hide')assert.ok(result.shy>85);
    await page.screenshot({path:path.resolve(__dirname,'../build/edge-'+kind+'.png'),clip:{x:0,y:0,width:145,height:190}});
   }
-  await page.evaluate(()=>{window.freeze=false;dock(0);edgeMotion.reset(performance.now());lastRender=0;alert=null;requestAnimationFrame(frame)});
+  await page.evaluate(()=>{window.freeze=false;dock(0);edgeMotion.reset(performance.now());lastRender=0;alert=null});
   for(const m of [0,2,1]){
    await page.evaluate(m=>{mode(m);dock(-1)},m);await page.waitForTimeout(350);
    assert.equal(await page.evaluate(()=>canvas.style.left==='80px'&&document.querySelector('#field').hidden),true);
@@ -138,6 +159,50 @@ const Town=require('../src/town');
    assert.equal(await page.locator('#mailPreview').isVisible(),false);
    assert.equal(await page.evaluate(()=>document.querySelector('#field').hidden),m===0);
   }
-  assert.deepEqual(errors,[]);console.log('Edge peek: left, right, click, drag, pass-through, three modes OK');
+  await page.evaluate(async()=>{
+   const check=(value,label)=>{if(!value)throw Error(label)};
+   const ms=performance.now();
+   Object.assign(state,{pose:'idle',unread:0,letters:[],mailboxLetters:[]});
+   alert=null;alertUntil=0;companionNoticeUntil=0;
+   autoEdge.reset(ms-301000);
+   edgeTick(ms);
+   check(!window.requests,'disabled');
+   state.preferences.autoDock=true;
+   autoEdge.reset(ms-300000);
+   edgeTick(ms);
+   check(window.requests===1,'idle request');
+   dock({sliding:1});
+   check(slidingSide===1&&canvas.getAnimations().length>0,'slide');
+   dock(1);
+   check(edgeSide===1&&slidingSide===0,'rest');
+   const count=window.undocks;
+   alertPet({id:'muted',kind:'done',silenced:true});
+   check(edgeSide===1,'quiet mail');
+   state.unread=1;
+   alertPet({id:'incoming',kind:'done'});
+   check(edgeSide===1&&!deliverySide&&window.undocks===count,'ordinary mail stays at edge');
+   alertPet({id:'needs-action',kind:'waiting'});
+   check(!edgeSide&&deliverySide===1&&window.undocks===count,'confirmation still gets attention');
+   edgeTick(ms+4000);
+   check(!edgeSide,'stay until read');
+   state.unread=0;state.pose='idle';alert=null;alertUntil=0;
+   edgeTick(ms+5000);
+   check(slidingSide===1,'return slide');
+   await new Promise(resolve=>setTimeout(resolve,650));
+   check(edgeSide===1&&!deliverySide&&window.undocks===count,'return to same edge');
+   alertPet({id:'second',kind:'waiting'});
+   check(deliverySide===1,'waiting');
+   dock(0);
+   edgeTick(ms+8000);
+   check(!edgeSide&&!deliverySide,'manual override');
+   autoEdge.reset(ms);
+   const point=x=>track({inside:true,x:x*2,y:300});
+   for(let i=0;i<3;i++){
+    point(75);point(230);
+    autoEdge.passes=autoEdge.passes.map(t=>t-500);
+   }
+   check(autoEdge.reason(performance.now())==='crossing','crossing in actual town coordinates');
+  });
+  assert.deepEqual(errors,[]);console.log('Edge peek, manual controls, auto-dock, quiet delivery and return OK');
  }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});

@@ -1,6 +1,8 @@
 (async()=>{
  const api=window.messenger;if(!api.townLoad)return;
- const root=document.querySelector('#world'),panel=document.querySelector('#panel'),field=document.querySelector('#field'),c=field.getContext('2d'),atlas=new Image();
+ // Match the courier's canvas and cached artwork to avoid readbacks
+ // when switching between idle, delivery and docked poses.
+ const root=document.querySelector('#world'),panel=document.querySelector('#panel'),field=document.querySelector('#field'),c=field.getContext('2d',{willReadFrequently:true}),atlas=new Image();
  const speciesAtlas=new Image();speciesAtlas.src='species.png';
  atlas.src='town.png';const scale=()=>{
   root.style.transform='scale('+innerWidth/760+')';
@@ -14,6 +16,7 @@
   const open=!panel.hidden;
   if(open===panelWasOpen)return;
   panelWasOpen=open;
+  Eco.wake();
   api.townPanel?.(open);
   // A garden started from the tray can close the overlay in the same turn.
   ignore=!open&&!garden.active;
@@ -74,10 +77,23 @@
  }
  const quiet=()=>!!(state&&(Date.now()<noticeAlert||state.companion?.focus?.phase==='running')||garden.active||dragging);
  const social=new FarmSocial();
+ const meter=new DesktopTokenMeter(api);
+ function updateMeter(){
+  const place=edgeSide<0?'edge-left':edgeSide>0?'edge-right':s.mode?'farm':'work';
+  meter.update(state,place,!panel.hidden||garden.active||dragging||!!(state?.meeting||state?.autoQuiet));
+  if(!s.mode&&!edgeSide){
+   const top=meter.visible?'-29px':'0px';
+   if(canvas.style.top!==top)canvas.style.top=top;
+  }
+ }
  function layout(){
-  if(edgeSide&&window.townMode!==s.mode)setEdge(0);
-  social.event=null;window.farmVisit=null;
-  window.townMode=s.mode;window.townVisible=!!s.mode;
+  Eco.wake();
+  if(window.townMode!==s.mode){
+   weatherMotion.cancel();workUntil=0;deliverySide=slidingSide=0;stopUnfold();autoEdge.reset(performance.now());
+   if(edgeSide)setEdge(0,true);
+  }
+  social.event=null;window.farmVisit=null;peekBadge=null;
+  window.townMode=s.mode;window.townVisible=!!s.mode;window.townHasHouse=!!t[5];
   canvas.style.left=(s.mode===1?10:s.mode===2?265:500)+'px';canvas.style.top=s.mode?'-13px':'0px';
   field.hidden=!s.mode||!!edgeSide;
   if(field.hidden)c.clearRect(0,0,760,300);
@@ -85,6 +101,7 @@
    canvas.style.left=(edgeSide<0?80:420)+'px';
    canvas.style.top='0px';
   }
+  updateMeter();
  }
  window.edgeLayout=()=>{
   barHover=mailboxHover=guestHover=false;
@@ -93,12 +110,12 @@
  };
  layout();
  api.onGardenControl?.(v=>{if(!panel.hidden&&(v.type==='mode'||v.type==='start'))panel.hidden=true});
- api.onState(v=>{if(!saving&&Number.isFinite(v.companion?.leaves))game.base=v.companion.leaves;
+ api.onState(v=>{updateMeter();if(!saving&&Number.isFinite(v.companion?.leaves))game.base=v.companion.leaves;
  if(v.pose==='waiting'&&Date.now()<noticeAlert)panel.hidden=true});
- api.onAlert(n=>{noticeAlert=Date.now()+4500;panel.hidden=true;if(!n.demo&&n.source==='codex'&&n.kind==='done'&&s.lastLetter!==n.id){s.lastLetter=n.id;t[4]++;save()}});
+ api.onAlert(n=>{noticeAlert=Date.now()+4500;if(!ordinary(n))panel.hidden=true;if(!n.demo&&n.source==='codex'&&n.kind==='done'&&s.lastLetter!==n.id){s.lastLetter=n.id;t[4]++;save()}});
  api.onCompanionCommand?.(v=>{if(v.type==='notice'&&v.action==='stretch'){game.grow(24);save()}});
  let flow=0,streak=0,sporesAt=0,sporeBed=0;
- document.addEventListener('pointerdown',e=>{if(e.target===canvas&&panel.hidden&&gardenAvailable()&&!region(point(e).x,point(e).y)&&Date.now()>notice){s.love++;notice=Date.now()+10000;dirty=true}},true);
+ document.addEventListener('pointerdown',e=>{if(e.target===canvas&&panel.hidden&&gardenAvailable()&&!region(point(e).x,point(e).y)&&Date.now()>notice){s.love++;notice=Date.now()+10000;dirty=true;if([5,15,30].includes(s.love)){save();playBond(s.love)}}},true);
  function keys(n){
   if(s.paused||!s.mode)return;
   const before=game.delta,wasFull=game.full;
@@ -116,8 +133,14 @@
   s.visitors=enabled;game.leave=0;visitorAt=Date.now()+10000;game.say(enabled?'访客已开启':'访客已关闭')
  }
  api.onTown(v=>{
+  if(v?.action==='weather-preview'){
+   if(window.farmVisit)layout();
+   return previewWeather(v.value)
+  }
+  if(v?.action==='bond'&&s.love>=v.value)return playBond(v.value);
   if(v==='menu')return open();
   if(typeof v==='number')return keys(v);
+  if(v?.action==='wardrobe')return open(5,v.value==='hat');
   if(v?.action==='open'&&Number.isInteger(v.value)&&Town.tabs[v.value])return open(v.value);
   if(v?.action==='mode'&&Number.isInteger(v.value)&&Town.modes[v.value])s.mode=v.value;
   else if(v?.action==='paused'&&typeof v.value==='boolean')s.paused=v.value;
@@ -125,7 +148,13 @@
   else return;
   layout();save();if(!panel.hidden)open(tab)
  });
- setInterval(()=>{if(dirty)save();if(s.mode&&garden===waterMotion&&garden.active&&garden.flow>.1&&Date.now()>flow){flow=Date.now()+1200;game.grow(8);save()}},500);
+ setInterval(()=>{
+  if(!weatherMotion.scene?.preview&&!window.townQuiet&&!document.hidden&&game.waterFromRain(state?.weather))dirty=true;
+  if(s.mode&&garden===waterMotion&&garden.active&&garden.flow>.1&&Date.now()>flow){
+   flow=Date.now()+1200;game.grow(8);dirty=true
+  }
+  if(dirty)save()
+ },500);
  let barHover=false,fullUntil=0;
  const hud=()=>s.mode===1?180:0;
  const bedX=i=>FarmSocial.bedX(s.mode,i);
@@ -133,21 +162,21 @@
  let mailboxHover=false,previousMail=null,arrival=0;
  const preview=document.getElementById('mailPreview'),part=id=>document.getElementById(id);
  let selectedId=null,displayed=[],reading=false,pressed=null;
- // While docked the mailbox is hidden. Include immediate and already boxed replies.
+ // One inbox, reached via the wooden mailbox or the compact envelope.
+ let moreMail=[],mailRevision=-1,loadingPage=false;
  function letters(){
-  const boxed=state?.mailboxLetters||[];
-  if(!edgeSide)return boxed;
-  const unread=(state?.letters||[]).filter(n=>!n.read).concat(boxed);
+  if(mailRevision!==state?.mailRevision){mailRevision=state?.mailRevision;moreMail=[]}
+  const unread=state?.mailboxLetters??MailActions.unread(state);
   if(!unread.length&&state?.pose==='waiting'){
    const task=state.sessions?.find(v=>v.status==='waiting');
    return [{pendingOnly:true,source:task?.source,project:task?.project,title:'等待确认',body:'请回到原会话处理确认请求。'}];
   }
-  return unread;
+  return moreMail.length?unread.concat(moreMail):unread;
  }
- const mailMode=()=>edgeSide!==0||s.mode===1;
+ const mailMode=()=>!!edgeSide||s.mode===1||!!peekBadge;
  let leaveTimer;
  function overEnvelope(x,y){
-  return !!(edgeSide&&peekBadge&&Math.abs(x-peekBadge.x)<=peekBadge.half+3&&Math.abs(y-peekBadge.y)<=21);
+  return !!(peekBadge&&Math.abs(x-peekBadge.x)<=peekBadge.half+3&&Math.abs(y-peekBadge.y)<=21);
  }
 
  function closeMail(){
@@ -164,32 +193,57 @@
   const note=mail[index],changed=selectedId!==note.id;
   selectedId=note.id;displayed=mail.map(n=>n.id);
   const set=(id,value)=>{if(part(id).textContent!==value)part(id).textContent=value};
-  set('mailProject',({codex:'Codex',opencode:'OpenCode',terminal:'终端',claude:'Claude'}[note.source]||'信使')+(note.project?' · '+note.project:''));
+  set('mailProject',AiTools.label(note.source)+(note.project?' · '+note.project:''));
   const date=new Date(note.createdAt);
   set('mailTime',Number.isFinite(+date)?date.toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',hour12:false}):'');
   set('mailSubject',note.title||'收到回复');
   set('mailBody',note.body||'这封信没有保存正文摘要。');
-  set('mailIndex',(index+1)+' / '+mail.length);
+  const total=Math.max(mail.length,state?.unread||0);
+  set('mailIndex',(index+1)+' / '+total);
   part('mailPrev').disabled=reading||index===0;
-  part('mailNext').disabled=reading||index===mail.length-1;
+  part('mailNext').disabled=reading||loadingPage||index===total-1;
+  const resume=part('mailResume');
+  resume.hidden=!!note.pendingOnly||!!note.demo||!['codex','opencode','claude'].includes(note.source);
+  resume.disabled=reading;
+  if(changed)set('mailResume',note.source==='claude'?'复制命令':'回会话');
+  resume.onclick=async()=>{
+   try{
+    if(note.source!=='claude'&&await api.openSession(note.id))return;
+   }catch{}
+   try{await api.resume(note.id);if(selectedId===note.id)set('mailResume','已复制')}
+   catch{if(selectedId===note.id)set('mailResume','不可用')}
+  };
   part('mailRead').disabled=part('mailClear').disabled=reading;
   part('mailRead').hidden=part('mailClear').hidden=!!note.pendingOnly;
-  preview.dataset.edge=edgeSide<0?'left':edgeSide>0?'right':'';
+  preview.dataset.edge=edgeSide<0?'left':edgeSide>0?'right':s.mode===0?'work':s.mode===2?'town':'';
   preview.hidden=false;
   if(changed)part('mailText').scrollTop=0
  }
  part('mailPrev').onclick=()=>showMail(-1);
- part('mailNext').onclick=()=>showMail(1);
+ part('mailNext').onclick=async()=>{
+  const rows=letters(),revision=mailRevision,selected=selectedId;
+  if(rows.at(-1)?.id!==selected||!api.mailPage)return showMail(1);
+  if(loadingPage||rows.length>=state.unread)return;
+  loadingPage=true;
+  try{
+   const result=await api.mailPage({unread:true,page:Math.floor(rows.length/40)});
+   if(result?.revision!==revision||state.mailRevision!==revision||preview.hidden||selectedId!==selected)return;
+   moreMail.push(...result.letters);showMail(1);
+  }catch{api.inbox('unread')}
+  finally{loadingPage=false;if(!preview.hidden)showMail()}
+ };
  for(const id of ['mailRead','mailClear']){
   const button=part(id),targets=()=>id==='mailRead'?[selectedId]:displayed.slice();
-  button.onpointerdown=()=>{pressed={button,ids:targets()}};
+  button.onpointerdown=()=>{pressed={button,ids:targets(),revision:mailRevision}};
   button.onclick=async()=>{
    if(reading||preview.hidden)return;
    const ids=(pressed?.button===button?pressed.ids:targets()).filter(key=>displayed.includes(key));
+   const revision=pressed?.revision??mailRevision;
+   const bulk=id==='mailClear'&&api.mailPage&&revision!=null&&(state.unread>ids.length||ids.length>200);
    pressed=null;if(!ids.length)return;
    reading=true;showMail();
    let failed=false;
-   try{await api.readAll(ids);state=MailActions.forPet(await api.snapshot())}
+   try{await api.readAll(bulk?{revision}:ids);state=MailActions.forPet(await api.snapshot())}
    catch{failed=true}
    finally{
     reading=false;
@@ -203,17 +257,17 @@
   const r=preview.getBoundingClientRect();
   return x>=r.left*760/innerWidth-3&&x<=r.right*760/innerWidth+6&&y>=r.top*300/innerHeight-3&&y<=r.bottom*300/innerHeight+4
  }
- const overMailbox=(x,y)=>s.mode===1&&x>=253&&x<=352&&y>=156&&y<273;
+ const overMailbox=(x,y)=>!edgeSide&&s.mode===1&&x>=253&&x<=352&&y>=127&&y<273;
  const point=e=>({x:e.clientX*760/innerWidth,y:e.clientY*300/innerHeight});
  function onBar(x,y){
-  return s.mode&&y>=278&&y<300&&x>=8&&x<=752
+  return s.mode&&y>=278&&y<300&&x>=8&&x<=(meter.visible?535:752)
  }
  let guestHover=false;
  function guestVisible(){return s.mode&&s.visitors!==false&&game.leave>Date.now()&&panel.hidden&&!quiet()}
  function guestHit(x,y){return guestVisible()&&Math.abs(x-hud()-tipX())<=128&&y>=65&&y<155}
  function region(x,y){
   if(edgeSide)return false;
-  if(overMailbox(x,y)||guestHit(x,y))return true;
+  if(overEnvelope(x,y)||overMailbox(x,y)||guestHit(x,y))return true;
   if(onBar(x,y))return true;
   if(!s.mode)return false;
   if(s.mode===2&&((x>508&&x<630&&y>(t[5]?134:155)&&y<285)||(x>=630&&x<754&&y>190&&y<285)))return true;
@@ -222,40 +276,48 @@
  let lookX=null,lookY=0;
  const attention=[0,0,0,0,0];
  function route(x,y,inside){
-  lookX=inside&&panel.hidden?x-hud():null;lookY=y;
-  const localX=2*(x-parseInt(canvas.style.left));
-  PostArt.point(lookX===null?-999:s.mode===1?520-localX:localX,2*(y-parseInt(canvas.style.top)));
-  barHover=!!(!edgeSide&&inside&&panel.hidden&&onBar(x,y)&&!dragging&&!garden.active);
+  const overMeter=meter.point(x,y,inside&&panel.hidden&&!dragging&&!garden.active);
+  lookX=inside&&panel.hidden&&!overMeter?x-hud():null;lookY=y;
+  const localX=2*(x-parseFloat(canvas.style.left));
+  if(!edgeSide&&!slidingSide&&!deliverySide&&state?.preferences.autoDock!==false&&!edgeBlocked()){
+   // Use a fixed body region: blinking, bobbing and transparent padding are not passes.
+   const over=inside&&Math.abs(localX-260)<145&&y>=65&&y<248;
+   autoEdge.pointer(performance.now(),over,x,y);
+  }
+  PostArt.point(lookX===null?-999:s.mode===1?520-localX:localX,2*(y-parseFloat(canvas.style.top)));
+  barHover=!!(!overMeter&&!edgeSide&&inside&&panel.hidden&&onBar(x,y)&&!dragging&&!garden.active);
   const envelope=inside&&overEnvelope(x,y);
-  mailboxHover=inside&&panel.hidden&&!dragging&&!garden.active&&
-   ((edgeSide?envelope:overMailbox(x,y))||insidePreview(x,y));
+  mailboxHover=!overMeter&&inside&&panel.hidden&&!dragging&&!garden.active&&
+   (envelope||overMailbox(x,y)||insidePreview(x,y));
   if(mailboxHover){
    clearTimeout(leaveTimer);leaveTimer=null;
    if(preview.hidden&&letters().length)showMail();
   }else if(!preview.hidden){
    // Leave enough time to cross the transparent gap, even on a slow diagonal move.
    const fromEdge=edgeSide<0?x:760-x;
-   if(edgeSide&&inside&&!dragging&&!garden.active&&fromEdge<150&&fromEdge>18&&y<250){
+   const crossing=edgeSide?fromEdge<150&&fromEdge>18&&y<250:
+    peekBadge&&x<peekBadge.x&&x>peekBadge.x-110&&y<180;
+   if(crossing&&inside&&!dragging&&!garden.active){
     if(!leaveTimer)leaveTimer=setTimeout(closeMail,350);
     // Keep pointer delivery enabled until the preview or the timeout wins.
    }else closeMail();
   }
   if(edgeSide){
    const inward=edgeSide<0?x:760-x;
-   edgeMotion.point(performance.now(),inside?inward:null,y,!!(mailboxHover||leaveTimer||press));
+   edgeMotion.point(performance.now(),inside?inward:null,y,!!(overMeter||mailboxHover||leaveTimer||press));
    canvas.style.cursor=envelope?'pointer':'grab';
-  }
+  }else if(envelope)canvas.style.cursor='pointer';
   guestHover=!edgeSide&&inside&&guestHit(x,y);field.style.cursor=barHover||guestHover||mailboxHover?'pointer':'';
   if(dragging||garden.active)return false;
-  if(inside&&(mailboxHover||leaveTimer||!panel.hidden||region(x,y))){
+  if(inside&&(overMeter||mailboxHover||leaveTimer||!panel.hidden||region(x,y))){
    if(ignore!==false){ignore=false;api.ignore(false)}return true
   }return false
  }
- window.townPointer=p=>{const x=p.x/2,y=p.y/2;if(route(x,y,p.inside))return true;p.x=(x-parseInt(canvas.style.left))*2;p.y=(y-parseInt(canvas.style.top))*2;return false};
+ window.townPointer=p=>{const x=p.x/2,y=p.y/2;if(route(x,y,p.inside))return true;p.x=(x-parseFloat(canvas.style.left))*2;p.y=(y-parseFloat(canvas.style.top))*2;return false};
  window.townMove=e=>{const {x,y}=point(e);return route(x,y,true)};
  root.addEventListener('contextmenu',e=>{const p=point(e);if(panel.hidden&&(e.target!==canvas||region(p.x,p.y))){e.preventDefault();e.stopPropagation();open()}},true);
  root.addEventListener('pointerdown',e=>{
-  if(!panel.hidden||garden.active||e.button!==0)return;
+  if(!panel.hidden||garden.active||e.button!==0||meter.button.contains(e.target))return;
   const {x,y}=point(e);
   if(overEnvelope(x,y)){
    e.stopPropagation();api.inbox(letters().some(n=>!n.pendingOnly)?'unread':undefined);return
@@ -272,11 +334,12 @@
    save()}
   else open()
  },true);
- function open(which=0){
-  if(edgeSide)setEdge(0);
+ function open(which=0,hatsFirst=false){
+  deliverySide=slidingSide=0;stopUnfold();
+  if(edgeSide)setEdge(0,true);
   if(window.farmVisit){window.farmVisit=null;social.event=null;canvas.style.left=(s.mode===1?10:265)+'px'}
   if(garden.active)garden.cancel();
-  closeMail();barHover=false;panel.hidden=false;tab=which;ignore=false;api.ignore(false);panel.replaceChildren();
+  closeMail();barHover=false;panel.hidden=false;updateMeter();tab=which;ignore=false;api.ignore(false);panel.replaceChildren();
   function el(tag,parent,label){const node=document.createElement(tag);node.textContent=label;parent.append(node);return node}
   function btn(parent,label,fn,ok=true){const node=el('button',parent,label);node.disabled=!ok;node.onclick=fn;return node}
   const head=el('header',panel,'蘑菇小镇'),nav=el('nav',panel,''),box=el('section',panel,'');
@@ -315,7 +378,7 @@
    info('装饰小镇，不影响收获。小屋 '+t[5]+' / 3 · '+(t[6]?'蜜蜂已入住':'扭蛋有机会抽到蜜蜂、布丁菇、种子或装修券'));
    const price=(t[5]+1)*30;if(t[5]<3)act(['建造小屋','花篱笆','星光灯'][t[5]]+' · '+price+' 孢子',()=>{game.delta-=price;t[5]++},game.balance>=price);
    act(t[10]>=0?'先安置背包伙伴':'神秘扭蛋 · 20 孢子',()=>game.egg(),game.balance>=20&&t[10]<0);
-   info('天气');['晴天','小雨','飘雪','星夜'].forEach((v,i)=>act(v,()=>s.weather=i))
+   info(state?.weather?.city?'备用天气（城市天气优先）':'天气');['晴天','小雨','飘雪','星夜'].forEach((v,i)=>act(v,()=>s.weather=i))
   }
   if(tab===5){
    box.className='wardrobe';
@@ -323,7 +386,7 @@
    prev.width=prev.height=300;prev.style.cssText='width:117px;height:117px;display:block;margin:auto';
    const draft={skin:s.skin,hat:s.hat},tabs=el('div',right,''),list=el('div',right,'');
    const put=btn(left,'穿上',()=>{Object.assign(s,Forest.select({...s,...draft}));save();panel.hidden=true;game.say('换好啦 · '+(s.skin<0?'森林邮差':N[s.skin]))});
-   let hats=false,showSpecies=-1,previewTimer=0;
+   let hats=hatsFirst,showSpecies=-1,previewTimer=0;
    function species(i){
     clearTimeout(previewTimer);showSpecies=i;
     if(i<0)return;
@@ -349,7 +412,7 @@
     tabs.replaceChildren();list.replaceChildren();
     for(const [name,flag] of [['形象',false],['帽饰',true]])btn(tabs,name,()=>{hats=flag;display()}).className=hats===flag?'active':'';
     tabs.append(hint);
-    btn(tabs,'【默认】',()=>{species(-1);draft.skin=-1;draft.hat=-2;update();Forest.previewReady(draft).then(update)});
+    btn(tabs,'默认',()=>{species(-1);draft.skin=-1;draft.hat=-2;update();Forest.previewReady(draft).then(update)});
     function option(i,name,available){
      const item=btn(list,name,()=>{
       const tried=showSpecies===i;species(-1);update();
@@ -455,7 +518,7 @@
   c.restore()
  }
  function grass(w){
-  const g=turf.getContext('2d');g.setTransform(2,0,0,2,0,0);g.clearRect(0,0,760,300);
+  const g=turf.getContext('2d',{willReadFrequently:true});g.setTransform(2,0,0,2,0,0);g.clearRect(0,0,760,300);
   let seed=95;const r=()=>((seed=seed*16807%2147483647)/2147483647);
   function spot(x,y,a,h,col){g.fillStyle=col;g.beginPath();g.ellipse(x,y,a,h,0,0,7);g.fill()}
   const layers=turfNight?['#59392c','#495737','#799045']:['#975d32','#728c39','#a7bd54'];
@@ -496,28 +559,36 @@
   }
  }
  let turfNight=false;
- let stroll=0,lastX=0,mode=-1,visitorAt=Date.now()+35000,ready=false;
- function render(){
-  window.postNight=game.night||s.weather===3;
+ const weatherBlend=new WeatherBlend();
+ let stroll=0,lastPaint=null,mode=-1,visitorAt=Date.now()+35000,ready=false;
+ function render(ms=performance.now()){
+  const scene=weatherMotion.scene;
+  const sky=WeatherMotion.sky(scene,state?.weather?.current?.kind??s.weather);
+  window.townHasHouse=!!t[5];
+  window.postNight=game.night||sky===3;
   if(!s.mode||edgeSide)return;
   const now=Date.now(),sec=now/1000,calm=quiet(),night=window.postNight;
-  const allowed=!calm&&!window.townQuiet&&state?.pose==='idle'&&!state.unread&&panel.hidden&&preview.hidden&&!mailboxHover&&!barHover&&!guestVisible()&&!game.bite&&state.preferences.idleMotion!==false&&performance.now()>=alertUntil;
+  const dt=lastPaint===null?1/30:Math.min(.125,Math.max(0,(ms-lastPaint)/1000));
+  lastPaint=ms;
+  const allowed=!scene&&!window.postSleeping&&!PostLife.active(performance.now())&&!calm&&!window.townQuiet&&state?.pose==='idle'&&!urgent()&&panel.hidden&&preview.hidden&&!mailboxHover&&!barHover&&!guestVisible()&&!game.bite&&state.preferences.idleMotion!==false&&performance.now()>=alertUntil;
   window.postMotion=allowed;
   const rate=state?.companion?.preferences?.actionFrequency;
   const event=social.sample(now,s,allowed,!idleMotion.kind&&performance.now()-feedback.drop>1100,rate==='quiet'?1.8:rate==='lively'?.65:1);
   const height=i=>s.stats[5]===i?73:Town.isRare(b[i])?55:49;
   if(mode===s.mode&&s.mode===2){
-   const strolling=!event?.visit&&performance.now()-feedback.drop>1100&&!calm&&state?.pose==='idle'&&!state.unread&&panel.hidden&&state.preferences.idleMotion!==false;
+   const strolling=!scene&&!window.postSleeping&&!PostLife.active(performance.now())&&!event?.visit&&performance.now()-feedback.drop>1100&&!calm&&state?.pose==='idle'&&!urgent()&&panel.hidden&&state.preferences.idleMotion!==false;
    const phase=(sec%32)/32;
    const dx=strolling?Math.sin(phase*Math.PI*2)*34:0;
-   stroll=strolling?stroll+(dx-stroll)*.06:0;
-   canvas.style.left=Math.round(265+stroll)+'px';
-   canvas.style.top=(-13-(Math.abs(stroll-lastX)>.12?Math.round(3*Math.abs(Math.sin(sec*6))):0))+'px';
-   lastX=stroll;
+   // Preserve the original walking speed as the refresh rate changes.
+   const previous=stroll;
+   stroll=strolling?stroll+(dx-stroll)*(1-Math.pow(.94,dt*8)):0;
+   const stride=strolling?Math.min(1,Math.abs(stroll-previous)/Math.max(.001,dt)/2):0;
+   canvas.style.left=(265+stroll).toFixed(2)+'px';
+   canvas.style.top=(-13-stride*3*Math.abs(Math.sin(sec*6))).toFixed(2)+'px';
   }
   if(event?.visit){
    const v=FarmSocial.courier(event,s.mode===1?140:395,height(event.i));
-   canvas.style.left=Math.round(v.x-130)+'px';canvas.style.top='-13px';window.farmVisit=v
+   canvas.style.left=(v.x-130).toFixed(2)+'px';canvas.style.top='-13px';window.farmVisit=v
   }else if(window.farmVisit){
    window.farmVisit=null;canvas.style.left=(s.mode===1?10:265)+'px'
   }
@@ -532,7 +603,7 @@
   if(game.left||t[0]<0)ready=false;
   if(game.bite&&now>game.bite+9000)game.bite=0;
   c.drawImage(turf,0,0,760,300);c.save();c.translate(hud(),0);
-  if(night&&!calm&&!window.townQuiet&&s.weather!==1&&s.weather!==2){
+  if(night&&!calm&&!window.townQuiet&&sky!==1&&sky!==2){
    c.save();
    for(let j=0;j<(mode===1?6:7);j++){
     const x=(mode===1?109:29)+j*83+14*Math.cos(sec*.54+j),y=159+35*Math.sin(sec*.67+4*j);
@@ -541,18 +612,28 @@
    }
    c.restore()
   }
-  if(!calm&&(s.weather===1||s.weather===2||game.rain>now))for(let i=0;i<24;i++){
-   const x=(i*137+sec*12)%(mode===2?740:560),y=92+(i*71+sec*(s.weather===1?112:26))%166;
-   if(s.weather||night||game.rain>now)dot(x,y,night||game.rain>now?1.6:1.1,game.rain>now?'#ffe19b':s.weather===1?'#97cceab9':s.weather===2?'#fffdf1':'#fff695',s.weather===1?5:1.8)
+  const motion=!calm&&!window.townQuiet&&state?.preferences.idleMotion!==false;
+  if(motion){
+   const width=mode===2?740:560;
+   for(const [kind,opacity] of weatherBlend.layers(game.rain>now?'gold':sky,performance.now())){
+    if(kind!==1&&kind!==2&&kind!=='gold')continue;
+    c.save();c.globalAlpha*=opacity;
+    for(let i=0;i<24;i++){
+     const x=(i*137+sec*12)%width,y=92+(i*71+sec*(kind===1?112:26))%166;
+     dot(x,y,night||kind==='gold'?1.6:1.1,kind==='gold'?'#ffe19b':kind===1?'#97cceab9':'#fffdf1',kind===1?5:1.8)
+    }
+    c.restore()
+   }
+   if(allowed&&sky!==1&&sky!==2&&game.rain<=now)FarmSocial.season(c,now,width,night);
   }
   if(mode===2){
-   c.save();if(window.collectingMail||night){c.shadowColor='#ffc54a';c.shadowBlur=28}
+   c.save();if(window.collectingMail||night||scene?.effect==='storm'){c.shadowColor='#ffc54a';c.shadowBlur=28}
    if(t[5])art(1,572,204,151);else{Town.drawSpecies(c,speciesAtlas,1,569,262,56,sec,night);pill('建小屋 30孢子',state?.pose==='working'?589:566,state?.pose==='working'?130:173,125)}c.restore()
    if(t[5]>=2)label('🌼🌿🌼',578,267,17);
    if(t[5]===3)label('✨',590,131+3*Math.sin(sec*3),22);
    art(2,685,232,146);
    if(game.bite&&!calm){
-    c.strokeStyle='#7a492e';c.lineWidth=3;c.beginPath();c.moveTo(parseInt(canvas.style.left)+184,206);c.quadraticCurveTo(555,68,654,123);c.stroke();
+    c.strokeStyle='#7a492e';c.lineWidth=3;c.beginPath();c.moveTo(parseFloat(canvas.style.left)+184,206);c.quadraticCurveTo(555,68,654,123);c.stroke();
     c.strokeStyle='#b29965';c.lineWidth=1.4;c.beginPath();c.moveTo(654,123);c.lineTo(679,217);c.stroke()
    }
    if(game.bite)label(game.bite<=now?'❗':'🔴',679,228+(game.bite<=now?Math.sin(sec*14)*7:0),17);
@@ -573,7 +654,7 @@
    const dx=(window.farmVisit?window.farmVisit.x-hud():lookX)-x;
    const near=allowed&&(window.farmVisit||(lookX!==null&&lookY>150&&lookY<278));
    const target=near?Math.max(0,1-Math.abs(dx)/115):0;
-   attention[i]+=(target-attention[i])*(target>.1 ? .45 : .3);
+   attention[i]+=(target-attention[i])*(1-Math.exp(-dt*(target>.1?7:4)));
    const gaze=allowed?attention[i]:0;
    const doze=night&&allowed&&!event&&gaze<.08&&now-lastKey>6000&&i!==t[0]&&[1,3,4,14,15,19].includes(k);
    const sleep=doze?Math.max(0,Math.sin(sec*.27+i*2.4))**3:0;
@@ -622,7 +703,7 @@
   }
   c.globalAlpha=1;
   c.save();c.translate(-hud(),0);
-  const track=716,progress=game.full?s.bloom:s.growth;
+  const track=meter.visible?505:716,progress=game.full?s.bloom:s.growth;
   const length=track*(game.full&&now<fullUntil?1:progress/(game.full?Town.bloomGoal:24));
   const stripe=(x,y,w,h,r,color)=>{c.fillStyle=color;c.beginPath();c.roundRect(x,y,w,h,r);c.fill()};
   stripe(19,281,track+6,12,6,'#70472a');
@@ -641,7 +722,7 @@
    if(previousMail&&ids.some(id=>!previousMail.includes(id)))arrival=now;
    if(!ids.length)arrival=0;
    previousMail=ids;
-   drawMailbox(now,night,ids.length)
+   drawMailbox(now,night,state?.unread||ids.length)
   }else previousMail=null;
   if(barHover||data.test&&window.previewBar){
    const cx=tipX(),tipY=guestVisible()?39:106;
@@ -651,21 +732,25 @@
     dot(px,py,r+1.5,'#99531e');dot(px,py,r,'#ffb636');dot(px-1.5,py-2,r*.41,'#fff5bc')
    }
   }
-  if(mode===1&&preview.hidden&&(mailboxHover||now-arrival<3000)){
-   const count=state?.mailboxIds?.length||0;
-   pill(count?'收到 '+count+' 封未读回复':'邮箱暂无回复',185,135,210)
+  if(mode===1&&preview.hidden&&mailboxHover&&!letters().length){
+   pill('邮箱暂无回复',185,135,210)
   }else if(guestVisible())drawGuest(now);
   else if(!barHover&&!window.previewBar&&!calm&&game.until>now&&!game.message.startsWith("满园花雨"))pill(game.message,tipX(),118,267);
   c.restore()
  }
  let previewState;
- function tick(){
+ function tick(ms){
+  updateMeter();
   if(!preview.hidden){
    if(!panel.hidden||!mailMode()||garden.active||dragging||!letters().length)closeMail();
    else if(previewState!==state){previewState=state;showMail()}
   }else if(mailboxHover&&panel.hidden&&mailMode()&&letters().length)showMail();
-  if(panel.hidden)render();
-  Eco.schedule(tick,social.event&&panel.hidden?30:!s.mode||!panel.hidden?2:mailboxHover||Date.now()-arrival<1500||barHover||game.fx.length||Date.now()-lastKey<1200||Date.now()-sporesAt<1350?20:8);
+  if(panel.hidden)render(ms);
+  const now=Date.now();
+  const active=social.event||mailboxHover||barHover||game.fx.length||now-arrival<1500||
+   now-lastKey<1200||now-sporesAt<1350||weatherMotion.scene||garden.active||game.bite||
+   (lookX!==null&&lookY>150&&lookY<278);
+  Eco.schedule(tick,!s.mode||edgeSide||!panel.hidden?2:active?60:30,true);
  }
  if(data.edge===-1||data.edge===1)setEdge(data.edge);
  tick();

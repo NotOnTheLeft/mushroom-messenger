@@ -45,6 +45,16 @@ class Town {
    const k=this.roll(s.level);this.plant(i,this.night&&!this.roll(9)?15:!this.roll(this.rain>Date.now()?6:12)?2:k>=2?k+1:k)
   }else this.bounce(i,2)
  }
+ waterFromRain(weather,now=Date.now()){
+  const s=this.s,current=weather?.current;
+  // Only a fresh city reading can advance the farm. Never catch up for time offline.
+  if(!s.mode||s.paused||!weather?.city||current?.kind!==1||!Number.isFinite(current.at)||
+     current.at>now||now-current.at>2400000||now-(s.lastRainWater||0)<600000)return false;
+  s.lastRainWater=now;
+  this.grow(4);
+  if(!(this.until>now))this.say('雨水浇灌 · '+(this.full?'花雨':'生长')+' +4');
+  return true
+ }
  key(){if(this.s.paused||!this.s.mode)return;this.s.stats[2]++;this.grow(1)}
  visit(now=Date.now()){
   if(this.s.visitors===false||!this.s.mode||this.leave>now)return;

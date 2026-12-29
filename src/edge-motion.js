@@ -1,4 +1,38 @@
 'use strict';
+// Time is monotonic. Counts are short-lived and never enter the town save.
+class AutoEdge {
+ constructor(ms){this.reset(ms)}
+ reset(ms,grace=0){
+  this.lastTouch=ms;this.allowed=ms+grace;
+  this.work=[];this.passes=[];this.entered=null;this.over=false;
+ }
+ activity(ms){
+  if(ms<this.allowed)return;
+  this.work=this.work.filter(t=>ms-t<12000);
+  this.work.push(ms);
+ }
+ pointer(ms,over,x,y){
+  if(over)this.lastTouch=ms;
+  if(over===this.over)return;
+  this.over=over;
+  const start=this.entered;
+  this.entered=over?{ms,x,y}:null;
+  if(!start||ms<this.allowed||ms-start.ms>1200)return;
+  // Count complete traversals, not repeated samples near the cap boundary.
+  if(Math.hypot(x-start.x,y-start.y)<60||ms-this.passes.at(-1)<300)return;
+  this.passes=this.passes.filter(t=>ms-t<8000);
+  this.passes.push(ms);
+ }
+ reason(ms){
+  if(ms<this.allowed||this.over)return null;
+  if(this.passes.length>=3&&ms-this.passes.at(-3)<8000)return 'crossing';
+  if(this.work.length>=10&&ms-this.work.at(-10)<12000)return 'work';
+  if(ms-this.lastTouch>=300000)return 'idle';
+  return null;
+ }
+}
+if(typeof module==='object'&&module.exports)module.exports={AutoEdge};
+
 // Positions here are in town units, measured inward from either screen edge.
 // Climbing is local to the canvas. It never changes the saved drop position.
 function edgeEase(value){
@@ -8,7 +42,7 @@ function edgeEase(value){
 class EdgeMotion {
  constructor(){this.reset(0)}
  reset(ms){
-  this.target=null;this.rest=ms;this.last=null;this.distance=0;this.since=ms;
+  this.intent=0;this.intentUntil=0;this.target=null;this.rest=ms;this.last=null;this.distance=0;this.since=ms;
   this.hideUntil=0;this.letter=-Infinity;this.eyeX=4;this.eyeY=0;
   this.curiosity=0;this.greeting=0;this.steps=0;this.retreat=0;this.rise=0;this.nod=0;this.fast=false;
  }
@@ -20,12 +54,18 @@ class EdgeMotion {
   }
   if(x==null||x>175||y<55||y>282){this.last=null;return}
   const prev=this.last;
-  this.last={x,y};
+  this.last={x,y,ms};
   if(!prev)return;
   const d=Math.hypot(x-prev.x,y-prev.y);
   if(d<1)return;
   this.rest=ms;
   if(ms-this.since>1100){this.since=ms;this.distance=0}
+  // x is distance from the dock on both sides. A slow approach invites
+  // a peek, a fast crossing or motion away lets the cap withdraw.
+  const speed=d/Math.max(1,ms-prev.ms);
+  const toward=(prev.x-x)/d;
+  this.intent=toward>.5&&speed<.95?1:toward<-.35||speed>1.4?-1:0;
+  this.intentUntil=ms+620;
   this.distance+=Math.min(60,d);
   if(this.distance>270){
    this.hideUntil=ms+1800;this.distance=0;this.since=ms;
@@ -34,7 +74,7 @@ class EdgeMotion {
  arrive(ms){
   this.letter=ms;this.rest=ms;this.hideUntil=0;
  }
- sample(ms,dt,animate,busy,protectedArea,hover){
+ sample(ms,dt,animate,busy,protectedArea,hover,sleeping=false){
   if(!animate||protectedArea){this.letter=-Infinity;this.hideUntil=0}
   const elapsed=ms-this.letter;
   const waveTarget=edgeEase(elapsed/380)*edgeEase((2450-elapsed)/540);
@@ -46,15 +86,17 @@ class EdgeMotion {
   // The hit mask moves when the pet leans. A fixed proximity zone avoids a
   // retreat/re-enter feedback loop when the pointer stops on the cap rim.
   const near=target?edgeEase((135-Math.hypot(dx,dy))/90):0;
+  if(animate&&!busy&&!protectedArea&&!wave&&near>.07&&this.curiosity>.28&&ms>=this.hideUntil)this.hideUntil=ms+720;
   if(busy||hover||near||protectedArea||wave||!animate)this.rest=ms;
   const idle=(ms-this.rest)%145000;
-  const nap=idle>=90000&&idle<116000;
+  const nap=(sleeping&&!busy&&!hover&&!near&&!protectedArea&&!wave)||idle>=90000&&idle<116000;
   const climb=(idle-38000)/6000;
-  const moving=climb>0&&climb<1;
+  const moving=!nap&&climb>0&&climb<1;
   const phase=Math.sin(Math.PI*climb);
   const step=moving?Math.sin(climb*Math.PI*8)*phase:0;
   const ease=1-Math.exp(-dt/.14);
-  const back=animate&&!protectedArea&&!wave?(ms<this.hideUntil?97:near*11):0;
+  const intent=busy||!target?0:this.intent*edgeEase((this.intentUntil-ms)/300);
+  const back=animate&&!protectedArea&&!wave?(ms<this.hideUntil?97:near*(11-40*intent)):0;
   this.retreat+=(back-this.retreat)*(1-Math.exp(-dt/(back>this.retreat ? .16 : .29)));
   const lift=moving?phase*phase*54+step*4:0;
   this.rise+=(lift-this.rise)*(1-Math.exp(-dt/.24));
@@ -62,7 +104,7 @@ class EdgeMotion {
   this.nod+=(Number(nap)-this.nod)*(1-Math.exp(-dt/(nap ? .55 : .19)));
   if(this.nod<.001)this.nod=0;
   const peek=animate&&!nap&&!wave&&!protectedArea&&!busy&&!near?
-   Math.pow(Math.max(0,Math.sin((ms-this.rest)*.00065)),8):0;
+   Math.pow(Math.max(0,Math.sin((ms-this.rest)*.00032)),18):0;
   this.curiosity+=(peek-this.curiosity)*(1-Math.exp(-dt/.23));
   const k=5/Math.max(40,Math.hypot(dx,dy));
   const eyeX=(dx*.84+dy*.54)*k,eyeY=(dy*.84-dx*.54)*k;

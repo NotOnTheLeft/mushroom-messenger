@@ -11,6 +11,7 @@ _mt_end() {
             name=${BASH_REMATCH[2]}
         fi
         _mt_report "$name" "$((SECONDS - _mt_started))" "$result"
+        _mt_next_id
         unset _mt_started
     fi
     return "$result"

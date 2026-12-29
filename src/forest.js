@@ -5,28 +5,36 @@ const Forest=(()=>{
   if(!imgs[i]){const image=new Image();image.src=files[i]+'.png';imgs[i]=image}
   return imgs[i]
  }
- if(document.getElementById('canvas')){load(4);load(5)}
+ // Decode the first wave and walking poses before the courier sets off.
+ if(document.getElementById('canvas')){
+  for(const i of [2,3,4])load(i).decode().catch(()=>{});
+  load(5)
+ }
  const names='草莓 新芽 皇冠 流星 桃花 水滴 火苗 冰晶 彩虹 幽灵 龙角 星环 爱心 兔耳 极光 月牙 布丁 珊瑚 罗盘 星愿'.split(' ');
  const colors=['d83256','52b482','ffa723','7862ce','f3769e','2297c9','fe4414','65c3ed','eb96d2','9983b6','009977','433387','de2164','ad78d4','19bebe','5255c3','ed8934','fa686e','528e54','982ed8'];
- const positions=[[360,85],[337,91],[359,84],[315,76],[315,73],[346,77],[383,78],[360,80],[306,80],[341,85],[354,88],[370,90],[289,87],[362,91],[376,84],
-  [359,80],[344,79],[355,80],[332,85],[340,86],[338,86],[148,89],[166,83],[165,83],[358,85],[358,85],[357,89],[299,67],[307,95],[311,110]];
+ // Centre of each pin in its 512px pose. The pivot sits 30px below it.
+ const positions=[[360,85],[337,91],[359,84],[315,76],[315,73],[346,77],[374,80],[347,83],[290,83],[341,85],[354,88],[339,90],[289,87],[362,91],[349,84],
+  [359,80],[344,79],[355,80],[332,85],[340,86],[338,86],[148,89],[166,83],[165,83],[358,85],[358,85],[357,89],[299,74],[288,95],[297,110]];
  const actions={stamp:6,sortmail:7,airplane:8,cookie:9,swing:10,nap:11,think:12,drink:13,wave:14,slide:10,pat:14};
  const cache=new Map();
  let current={skin:-1,hat:-2};
  function valid(s,k){return Number.isInteger(k)&&k>=0&&k<20&&!!(s.seen&(1<<k))}
+ function equipped(look=current){return look.hat===-2?look.skin:look.hat}
  function select(s={}){
   const skin=valid(s,s.skin)?s.skin:-1;
   current={skin,hat:valid(s,s.hat)||s.hat===-1||s.hat===-3?s.hat:-2};
+  if(equipped(current)===-1)load(0);
   return current
  }
  function tile(id,look=current){
-  const {skin}=look,hat=look.hat===-2?skin:look.hat,extra=id>=6;
+  const {skin}=look,hat=equipped(look),extra=id>=6;
   const lifted=id>=24,route=id>=15&&!lifted,image=load(id>=27?6:lifted?5:route?4:extra?3:2);
   if(!image.complete||!image.naturalWidth)return;
-  const key=[id,skin,hat].join(',');
+  const winter=id===0&&!!look.winter;
+  const key=[id,skin,hat,winter].join(',');
   if(cache.has(key))return cache.get(key);
   const layer=document.createElement('canvas');layer.width=layer.height=512;
-  const g=layer.getContext('2d'),n=id>=27?id-27:lifted?id-24:route?id-15:extra?id-6:id,w=image.naturalWidth/3,h=image.naturalHeight/(lifted?1:extra?3:2);
+  const g=layer.getContext('2d',{willReadFrequently:true}),n=id>=27?id-27:lifted?id-24:route?id-15:extra?id-6:id,w=image.naturalWidth/3,h=image.naturalHeight/(lifted?1:extra?3:2);
   g.drawImage(image,n%3*w,Math.floor(n/3)*h,w,h,0,0,512,512);
   // The profile cap slopes down towards the scarf. Keep the face and bag untinted.
   if(skin>=0){
@@ -51,26 +59,47 @@ const Forest=(()=>{
    }
    g.putImageData(block,0,0)
   }
-  accessory(g,id,hat,0);
+  // Warm the pigment of the woven green scarf while retaining shadows, fringes and stitches.
+  if(winter){
+   const block=g.getImageData(132,265,380,131),v=block.data;
+   for(let j=0;j<v.length;j+=4){
+    const r=v[j],green=v[j+1],b=v[j+2];
+    if(!v[j+3]||green<r-19||green-b<8)continue;
+    const k=Math.min(1,(green-r+20)/15,(green-b-7)/16);
+    v[j]+=k*(green*1.45-r);
+    v[j+1]-=k*green*.48;
+    v[j+2]+=k*(green*.38-b)
+   }
+   g.putImageData(block,132,265)
+  }
+  // A wardrobe preview may arrive before the sprig atlas. Do not cache it bare.
+  if(!accessory(g,id,hat,0))return layer;
   if(cache.size>=14)cache.delete(cache.keys().next().value);
   cache.set(key,layer);return layer
  }
- function accessory(g,id,hat,angle){
-  if(hat===-1){
-   const [x,y]=positions[id];g.save();g.translate(x,y+30);g.scale(x<256?-1:1,1);
-   g.rotate(.6+angle*(x<256?-1:1));g.lineWidth=4;g.strokeStyle='#65421e';
-   g.beginPath();g.moveTo(0,9);g.quadraticCurveTo(-8,-45,8,-79);g.stroke();
-   for(let j=0;j<6;j++)for(const side of [-1,1]){
-    const len=20-2*j;g.beginPath();g.ellipse(side*len*.72+j-3,-j*11-13,len,5,-side*.75,0,Math.PI*2);
-    g.fillStyle=j%2?'#959340':'#beb04a';g.fill();g.lineWidth=2;g.stroke()
-   }
-   g.restore()
+ function accessory(g,id,hat,angle=0){
+  if(!Number.isInteger(hat)||hat< -1||hat>=names.length)return true;
+  const fern=hat===-1;
+  const pin=fern?HatArt.fern(load(0)):HatArt.pin(hat);
+  if(!pin)return false;
+  const [x,y]=positions[id],side=x<256?-1:1;
+  // Let only the free end sway. The stem stays planted in the cap.
+  g.save();
+  if(fern){
+   // At full sway the curled tip reaches 105px above the stem.
+   g.translate(x-12*side,Math.max(107,y+26));
+   g.save();g.translate(0,-3);g.rotate(.48*side);g.scale(16,9);
+   const shade=g.createRadialGradient(0,0,0,0,0,1);
+   shade.addColorStop(0,'#57200db0');shade.addColorStop(1,'#63210a00');
+   g.fillStyle=shade;g.fillRect(-1,-1,2,2);g.restore();
+   g.rotate(angle);g.scale(side*.94,.94);g.drawImage(pin,-21,-97)
+  }else{
+   // Follow the painted silhouette, including the gaps between ornaments.
+   g.translate(x,y+30);g.rotate(angle);g.translate(0,-30);g.rotate(side*.24);
+   g.shadowColor='#57200d70';g.shadowBlur=3;g.shadowOffsetY=2;
+   g.drawImage(pin,-56,-60,112,112)
   }
-  if(hat>=0){
-   const [x,y]=positions[id];g.save();g.translate(x,y+30);g.rotate(angle);g.translate(0,-30);g.rotate(x<256?-.24:.24);
-   g.shadowColor='#59301391';g.shadowBlur=5;g.shadowOffsetY=4;
-   g.drawImage(HatArt.pin(hat),-56,-60,112,112);g.restore()
-  }
+  g.restore();return true
  }
  function eyes(g,frame,x,y,blink){
   if(!blink&&Math.abs(x)+Math.abs(y)<.12)return;
@@ -89,10 +118,13 @@ const Forest=(()=>{
    g.restore()
   }
  }
+ // Keep each hand-drawn pose intact. Align the cap across turns, takeoff
+ // and landing without clipping or redrawing the boots separately.
+ const profileOffset={18:10,19:20,20:16,22:-10,23:-10};
  function draw(g,pose,m={},ms=0,work,blink=0,feedback){
   const id=pose===0&&Object.hasOwn(actions,m.kind)?actions[m.kind]:pose;
-  const bare=feedback?{skin:current.skin,hat:-3}:current;
-  const frame=tile(id,bare)||tile(0,bare);if(!frame)return false;
+  const bare=feedback?{skin:current.skin,hat:-3,winter:feedback.winter}:current;
+  const poseFrame=tile(id,bare),frame=poseFrame||tile(0,bare);if(!frame)return false;
   g.save();
   const phase=m.progress||0;
   if(id===1&&work){
@@ -100,19 +132,20 @@ const Forest=(()=>{
    work.draw(g,frame,ms)
   }else{
    if(id>=6){const beat=Math.sin(phase*Math.PI*2*(id===9?5:2));g.rotate(beat*.022);g.translate(0,-Math.abs(beat)*4)}
+   if(profileOffset[id])g.translate(profileOffset[id],0);
    g.save();
    if(feedback&&window.postNight){g.shadowColor='#a1d5ff93';g.shadowBlur=14;g.shadowOffsetY=-2}
    g.drawImage(frame,-220,-440,440,440);
    g.restore();
    g.scale(440/512,440/512);g.translate(-256,-512);
-   if(feedback)accessory(g,id,current.hat===-2?current.skin:current.hat,feedback.hat);
+   if(feedback)accessory(g,poseFrame?id:0,equipped(current),feedback.hat);
    if(id===0)eyes(g,frame,feedback?.eyeX||0,feedback?.eyeY||0,blink>.18&&blink<.85)
   }
   g.restore();return true
  }
  if(document.getElementById('studioCanvas')){const sync=v=>select(v?.companion?.town);window.messenger?.onState(sync);window.messenger?.snapshot().then(sync)}
  function previewReady(look){
-  return load(2).decode().catch(()=>null)
+  return Promise.all((equipped(look)===-1?[2,0]:[2]).map(i=>load(i).decode().catch(()=>null)))
  }
  return {draw,select,valid,tile,names,previewReady,get ready(){return Promise.all(files.map((_,i)=>load(i).decode())).catch(()=>null)}}
 })();

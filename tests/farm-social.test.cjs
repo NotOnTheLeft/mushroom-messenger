@@ -41,6 +41,21 @@ test('visit routes stay on screen, clear tall hats and return home',()=>{
  }
 });
 
+test('visits ride the leaf in both directions and land without a jump',()=>{
+ for(const mode of [1,2])for(const i of [0,4]){
+  const at=age=>FarmSocial.courier({mode,i,age,left:true},mode===1?140:395,55);
+  for(const t of [1,800,1599,3800,4600,5399]){
+   assert.equal(at(t).sprite,27);
+   assert.equal(at(t).run,undefined)
+  }
+  assert.notEqual(at(800).flip,at(4600).flip);
+  for(const edge of [1600,3800]){
+   assert.ok(Math.abs(at(edge-1).y-at(edge+1).y)<.1);
+   assert.ok(Math.abs(at(edge-1).x-at(edge+1).x)<.1)
+  }
+ }
+});
+
 test('full beds leave feet on the open edge, away from the mailbox',()=>{
  for(const mode of [1,2]){
   const {f,s}=setup(mode);s.beds.fill(2);s.trip[0]=-1;f.nextVisit=23000;

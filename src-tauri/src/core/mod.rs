@@ -6,12 +6,16 @@ mod mac_codex;
 pub mod account;
 pub mod garden;
 pub mod hooks;
+pub mod integrations;
+pub mod tool_usage;
 pub mod terminal;
 pub mod opencode;
 pub mod models;
 pub mod service;
 pub mod usage;
 pub mod waiting;
+pub mod weather;
+mod journal;
 use models::*;
 use serde_json::{json, Value};
 pub fn fixture(input: Value) -> Value {
