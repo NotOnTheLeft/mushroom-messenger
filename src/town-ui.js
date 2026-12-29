@@ -75,12 +75,22 @@
  const quiet=()=>!!(state&&(Date.now()<noticeAlert||state.companion?.focus?.phase==='running')||garden.active||dragging);
  const social=new FarmSocial();
  function layout(){
+  if(edgeSide&&window.townMode!==s.mode)setEdge(0);
   social.event=null;window.farmVisit=null;
   window.townMode=s.mode;window.townVisible=!!s.mode;
   canvas.style.left=(s.mode===1?10:s.mode===2?265:500)+'px';canvas.style.top=s.mode?'-13px':'0px';
-  field.hidden=!s.mode;
+  field.hidden=!s.mode||!!edgeSide;
   if(field.hidden)c.clearRect(0,0,760,300);
+  if(edgeSide){
+   canvas.style.left=(edgeSide<0?80:420)+'px';
+   canvas.style.top='0px';
+  }
  }
+ window.edgeLayout=()=>{
+  barHover=mailboxHover=guestHover=false;
+  closeMail();
+  layout();
+ };
  layout();
  api.onGardenControl?.(v=>{if(!panel.hidden&&(v.type==='mode'||v.type==='start'))panel.hidden=true});
  api.onState(v=>{if(!saving&&Number.isFinite(v.companion?.leaves))game.base=v.companion.leaves;
@@ -123,13 +133,30 @@
  let mailboxHover=false,previousMail=null,arrival=0;
  const preview=document.getElementById('mailPreview'),part=id=>document.getElementById(id);
  let selectedId=null,displayed=[],reading=false,pressed=null;
- const letters=()=>state?.mailboxLetters||[];
+ // While docked the mailbox is hidden. Include immediate and already boxed replies.
+ function letters(){
+  const boxed=state?.mailboxLetters||[];
+  if(!edgeSide)return boxed;
+  const unread=(state?.letters||[]).filter(n=>!n.read).concat(boxed);
+  if(!unread.length&&state?.pose==='waiting'){
+   const task=state.sessions?.find(v=>v.status==='waiting');
+   return [{pendingOnly:true,source:task?.source,project:task?.project,title:'等待确认',body:'请回到原会话处理确认请求。'}];
+  }
+  return unread;
+ }
+ const mailMode=()=>edgeSide!==0||s.mode===1;
+ let leaveTimer;
+ function overEnvelope(x,y){
+  return !!(edgeSide&&peekBadge&&Math.abs(x-peekBadge.x)<=peekBadge.half+3&&Math.abs(y-peekBadge.y)<=21);
+ }
+
  function closeMail(){
+  clearTimeout(leaveTimer);leaveTimer=null;
   preview.hidden=true;selectedId=null;displayed=[];pressed=null;
  }
  function showMail(step=0){
   const mail=letters();
-  if(!mail.length||s.mode!==1||!panel.hidden||garden.active||dragging){closeMail();return}
+  if(!mail.length||!mailMode()||!panel.hidden||garden.active||dragging){closeMail();return}
   const previous=displayed.indexOf(selectedId);
   let index=mail.findIndex(n=>n.id===selectedId);
   if(index<0)index=Math.min(mail.length-1,Math.max(0,previous));
@@ -137,7 +164,7 @@
   const note=mail[index],changed=selectedId!==note.id;
   selectedId=note.id;displayed=mail.map(n=>n.id);
   const set=(id,value)=>{if(part(id).textContent!==value)part(id).textContent=value};
-  set('mailProject',(note.source==='codex'?'Codex':'Claude')+(note.project?' · '+note.project:''));
+  set('mailProject',({codex:'Codex',opencode:'OpenCode',terminal:'终端',claude:'Claude'}[note.source]||'信使')+(note.project?' · '+note.project:''));
   const date=new Date(note.createdAt);
   set('mailTime',Number.isFinite(+date)?date.toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',hour12:false}):'');
   set('mailSubject',note.title||'收到回复');
@@ -146,6 +173,8 @@
   part('mailPrev').disabled=reading||index===0;
   part('mailNext').disabled=reading||index===mail.length-1;
   part('mailRead').disabled=part('mailClear').disabled=reading;
+  part('mailRead').hidden=part('mailClear').hidden=!!note.pendingOnly;
+  preview.dataset.edge=edgeSide<0?'left':edgeSide>0?'right':'';
   preview.hidden=false;
   if(changed)part('mailText').scrollTop=0
  }
@@ -183,6 +212,7 @@
  function guestVisible(){return s.mode&&s.visitors!==false&&game.leave>Date.now()&&panel.hidden&&!quiet()}
  function guestHit(x,y){return guestVisible()&&Math.abs(x-hud()-tipX())<=128&&y>=65&&y<155}
  function region(x,y){
+  if(edgeSide)return false;
   if(overMailbox(x,y)||guestHit(x,y))return true;
   if(onBar(x,y))return true;
   if(!s.mode)return false;
@@ -195,14 +225,29 @@
   lookX=inside&&panel.hidden?x-hud():null;lookY=y;
   const localX=2*(x-parseInt(canvas.style.left));
   PostArt.point(lookX===null?-999:s.mode===1?520-localX:localX,2*(y-parseInt(canvas.style.top)));
-  barHover=!!(inside&&panel.hidden&&onBar(x,y)&&!dragging&&!garden.active);
-  const wasOpen=!preview.hidden;
-  mailboxHover=inside&&panel.hidden&&!dragging&&!garden.active&&(overMailbox(x,y)||insidePreview(x,y));
-  if(mailboxHover&&letters().length){if(!wasOpen)showMail()}
-  else if(wasOpen)closeMail();
-  guestHover=inside&&guestHit(x,y);field.style.cursor=barHover||guestHover||mailboxHover?'pointer':'';
+  barHover=!!(!edgeSide&&inside&&panel.hidden&&onBar(x,y)&&!dragging&&!garden.active);
+  const envelope=inside&&overEnvelope(x,y);
+  mailboxHover=inside&&panel.hidden&&!dragging&&!garden.active&&
+   ((edgeSide?envelope:overMailbox(x,y))||insidePreview(x,y));
+  if(mailboxHover){
+   clearTimeout(leaveTimer);leaveTimer=null;
+   if(preview.hidden&&letters().length)showMail();
+  }else if(!preview.hidden){
+   // Leave enough time to cross the transparent gap, even on a slow diagonal move.
+   const fromEdge=edgeSide<0?x:760-x;
+   if(edgeSide&&inside&&!dragging&&!garden.active&&fromEdge<150&&fromEdge>18&&y<250){
+    if(!leaveTimer)leaveTimer=setTimeout(closeMail,350);
+    // Keep pointer delivery enabled until the preview or the timeout wins.
+   }else closeMail();
+  }
+  if(edgeSide){
+   const inward=edgeSide<0?x:760-x;
+   edgeMotion.point(performance.now(),inside?inward:null,y,!!(mailboxHover||leaveTimer||press));
+   canvas.style.cursor=envelope?'pointer':'grab';
+  }
+  guestHover=!edgeSide&&inside&&guestHit(x,y);field.style.cursor=barHover||guestHover||mailboxHover?'pointer':'';
   if(dragging||garden.active)return false;
-  if(inside&&(mailboxHover||!panel.hidden||region(x,y))){
+  if(inside&&(mailboxHover||leaveTimer||!panel.hidden||region(x,y))){
    if(ignore!==false){ignore=false;api.ignore(false)}return true
   }return false
  }
@@ -211,7 +256,11 @@
  root.addEventListener('contextmenu',e=>{const p=point(e);if(panel.hidden&&(e.target!==canvas||region(p.x,p.y))){e.preventDefault();e.stopPropagation();open()}},true);
  root.addEventListener('pointerdown',e=>{
   if(!panel.hidden||garden.active||e.button!==0)return;
-  const {x,y}=point(e);if(!region(x,y))return;e.stopPropagation();
+  const {x,y}=point(e);
+  if(overEnvelope(x,y)){
+   e.stopPropagation();api.inbox(letters().some(n=>!n.pendingOnly)?'unread':undefined);return
+  }
+  if(!region(x,y))return;e.stopPropagation();
   const u=x-hud();
   if(overMailbox(x,y)){api.inbox('unread');return}
   if(guestHit(x,y)){if(game.claim())save()}
@@ -224,6 +273,7 @@
   else open()
  },true);
  function open(which=0){
+  if(edgeSide)setEdge(0);
   if(window.farmVisit){window.farmVisit=null;social.event=null;canvas.style.left=(s.mode===1?10:265)+'px'}
   if(garden.active)garden.cancel();
   closeMail();barHover=false;panel.hidden=false;tab=which;ignore=false;api.ignore(false);panel.replaceChildren();
@@ -449,7 +499,7 @@
  let stroll=0,lastX=0,mode=-1,visitorAt=Date.now()+35000,ready=false;
  function render(){
   window.postNight=game.night||s.weather===3;
-  if(!s.mode)return;
+  if(!s.mode||edgeSide)return;
   const now=Date.now(),sec=now/1000,calm=quiet(),night=window.postNight;
   const allowed=!calm&&!window.townQuiet&&state?.pose==='idle'&&!state.unread&&panel.hidden&&preview.hidden&&!mailboxHover&&!barHover&&!guestVisible()&&!game.bite&&state.preferences.idleMotion!==false&&performance.now()>=alertUntil;
   window.postMotion=allowed;
@@ -611,12 +661,13 @@
  let previewState;
  function tick(){
   if(!preview.hidden){
-   if(!panel.hidden||s.mode!==1||garden.active||dragging||!letters().length)closeMail();
+   if(!panel.hidden||!mailMode()||garden.active||dragging||!letters().length)closeMail();
    else if(previewState!==state){previewState=state;showMail()}
-  }else if(mailboxHover&&panel.hidden&&s.mode===1&&letters().length)showMail();
+  }else if(mailboxHover&&panel.hidden&&mailMode()&&letters().length)showMail();
   if(panel.hidden)render();
   Eco.schedule(tick,social.event&&panel.hidden?30:!s.mode||!panel.hidden?2:mailboxHover||Date.now()-arrival<1500||barHover||game.fx.length||Date.now()-lastKey<1200||Date.now()-sporesAt<1350?20:8);
  }
+ if(data.edge===-1||data.edge===1)setEdge(data.edge);
  tick();
 
  if(data.test)window.testTown=async()=>{

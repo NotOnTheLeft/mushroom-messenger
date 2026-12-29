@@ -412,6 +412,13 @@ async fn messenger_request(
     }
     if channel == "drag-end" && label == "pet" {
         state.dragging.store(false, Ordering::Relaxed);
+        // Pointer-up can beat the next 16 ms sample on a quick flick to the edge.
+        if let (Ok(p), Ok(scale)) = (window.cursor_position(), window.scale_factor()) {
+            #[cfg(target_os = "macos")]
+            let scale = window.primary_monitor().ok().flatten().map(|m| m.scale_factor()).unwrap_or(scale);
+            let _ = state.backend.send(json!({"type":"native-state","window":"pet",
+                "cursor":{"x":p.x/scale,"y":p.y/scale}}));
+        }
     }
     let backend = state.backend.clone();
     tauri::async_runtime::spawn_blocking(move || backend.request(&label, channel, args, mode))
@@ -542,6 +549,15 @@ fn spawn_backend(
         .stdout(Stdio::piped())
         .stderr(Stdio::from(error_file));
     if let Some(w) = app.get_webview_window("pet") {
+        if let Ok(screens) = w.available_monitors() {
+            let areas: Vec<_> = screens.iter().map(|m| {
+                let a = m.work_area();
+                let k = m.scale_factor();
+                json!({"x":a.position.x as f64/k,"y":a.position.y as f64/k,
+                       "width":a.size.width as f64/k,"height":a.size.height as f64/k})
+            }).collect();
+            command.env("MUSHROOM_WORK_AREAS", json!(areas).to_string());
+        }
         if let Ok(Some(m)) = w.primary_monitor() {
             let scale = m.scale_factor();
             let area = m.work_area();

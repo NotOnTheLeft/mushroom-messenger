@@ -76,3 +76,10 @@
 #mailIndex{font-size:.86em;white-space:nowrap;font-variant-numeric:tabular-nums}
 @media(max-width:315px){#mailPreview{font-size:3.2vw}#mailPreview button{padding:0 1.3vw}}
 #panel .wardrobe button[data-id]{display:flex;align-items:center;justify-content:center;gap:3px} #panel .wardrobe button[data-id] canvas{position:static;display:block;margin:0;transform:none}
+
+/* Open towards the desktop, with the pointer aligned to the envelope. */
+#mailPreview[data-edge="left"],#mailPreview[data-edge="right"]{width:76%;height:93%}
+#mailPreview[data-edge="left"]{left:19%;right:auto}
+#mailPreview[data-edge="right"]{right:19%}
+#mailPreview[data-edge="left"]::after,#mailPreview[data-edge="right"]::after{top:9%;bottom:auto}
+#mailPreview[data-edge="right"]::after{left:auto;right:-1.5vw;transform:rotate(45deg)}

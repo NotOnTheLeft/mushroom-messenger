@@ -62,6 +62,7 @@ pub struct Service {
     cursor: Value,
     inside: bool,
     drag: Option<Value>,
+    edge: i32,
     last_menu: Value,
     navigation: Value,
     audio_restore: Option<Value>,
@@ -158,6 +159,7 @@ impl Service {
             cursor: json!({"x":0,"y":0}),
             inside: false,
             drag: None,
+            edge: 0,
             last_menu: Value::Null,
             navigation: Value::Null,
             audio_restore: None,
@@ -336,7 +338,37 @@ impl Service {
         self.bounds["y"] = json!(y);
         effect("position", json!({"x":x,"y":y}), "pet");
     }
+    fn remember_position(&self) {
+        let ratio = |axis: &str, size: &str| {
+            let span = self.area[size].as_f64()? - self.bounds[size].as_f64()?;
+            Some(((self.bounds[axis].as_f64()? - self.area[axis].as_f64()?) / span.max(1.)).clamp(0.,1.))
+        };
+        let v = json!({"area":self.area,"x":ratio("x","width"),"y":ratio("y","height"),"edge":self.edge});
+        if let Err(e) = write(&self.profile.join("pet-position.json"), &v) {
+            eprintln!("Cannot save pet position: {e}");
+        }
+    }
+    fn restore_position(&mut self) {
+        let Some(v) = read(&self.profile.join("pet-position.json")) else {return self.home()};
+        let (Some(x),Some(y)) = (v["x"].as_f64(),v["y"].as_f64()) else {return self.home()};
+        let screens:Vec<Value> = std::env::var("MUSHROOM_WORK_AREAS").ok()
+            .and_then(|s|serde_json::from_str(&s).ok()).unwrap_or_default();
+        if let Some(area)=screens.into_iter().find(|a| a==&v["area"]) {
+            self.area=area;
+        }
+        self.edge=match v["edge"].as_i64(){Some(-1)=>-1,Some(1)=>1,_=>0};
+        let scale=self.post.data["preferences"]["scale"].as_f64().unwrap_or(1.);
+        let (w,h)=town_size(&self.area,scale,false);
+        let offset=|axis:&str,size:&str,extent:f64,f:f64|{
+            self.area[axis].as_f64().unwrap_or(0.)+
+            (self.area[size].as_f64().unwrap_or(extent)-extent).max(0.)*f.clamp(0.,1.)
+        };
+        self.bounds=json!({"x":offset("x","width",w,x),"y":offset("y","height",h,y),"width":w,"height":h});
+        self.fit_town(scale,false);
+    }
     fn home(&mut self) {
+        self.edge=0;
+        event("pet-edge", json!(0), "pet");
         self.position(
             self.primary["x"].as_f64().unwrap_or(0.)
                 + self.primary["width"].as_f64().unwrap_or(1280.)
@@ -367,6 +399,11 @@ impl Service {
                     - w,
             )
             .max(self.area["x"].as_f64().unwrap_or(0.));
+        let x = match self.edge {
+            -1 => self.area["x"].as_f64().unwrap_or(0.),
+            1 => self.area["x"].as_f64().unwrap_or(0.) + self.area["width"].as_f64().unwrap_or(1280.) - w,
+            _ => x,
+        };
         let y = (self.bounds["y"].as_f64().unwrap_or(0.)
             + self.bounds["height"].as_f64().unwrap_or(300.)
             - h)
@@ -651,7 +688,7 @@ impl Service {
             "town-load" if !inbox => {
                 let d=&self.companion.data;
                 let old=if d["town"].is_null() && std::env::var_os("MUSHROOM_PORT").is_none(){std::env::var_os("LOCALAPPDATA").and_then(|root|std::fs::read_to_string(PathBuf::from(root).join("MushroomFarm").join("garden.txt")).ok()).unwrap_or_default()}else{String::new()};
-                json!({"revision":self.revision,"legacy":old,"town":d["town"],"leaves":d["leaves"]})
+                json!({"edge":self.edge,"revision":self.revision,"legacy":old,"town":d["town"],"leaves":d["leaves"]})
             }
             "town-save" if !inbox => {
                 if args.get(2).and_then(Value::as_u64).unwrap_or(0)!=self.revision{return Err("已切换存档，请等待桌面重新载入。".into())}
@@ -688,13 +725,37 @@ impl Service {
                 }
                 Value::Null
             }
+            "undock" if !inbox => {
+                if self.edge != 0 {
+                    self.edge=0;
+                    self.remember_position();
+                }
+                Value::Null
+            }
             "drag-start" if !inbox => {
-                self.drag = Some(json!({"cursor":self.cursor,"bounds":self.bounds}));
+                let mut bounds = self.bounds.clone();
+                // When pulling the peeking courier out, put the normal sprite under the grip.
+                if let Some(anchor) = a.as_f64().filter(|x| (0.0..=1.0).contains(x)) {
+                    bounds["x"] = json!(self.cursor["x"].as_f64().unwrap_or(0.)
+                        - anchor * bounds["width"].as_f64().unwrap_or(760.));
+                }
+                self.drag = Some(json!({"cursor":self.cursor,"bounds":bounds}));
                 Value::Null
             }
             "drag-end" if !inbox => {
-                if self.drag.take().is_some() {
+                if self.drag.is_some() {
+                    // Logical work-area coordinates include secondary monitors with negative origins.
+                    let left = self.area["x"].as_f64().unwrap_or(0.);
+                    let right = left + self.area["width"].as_f64().unwrap_or(1280.);
+                    let x = self.cursor["x"].as_f64().unwrap_or((left + right) / 2.);
+                    let side = if self.panel_open { 0 }
+                        else if (x - left).abs() <= 28. { -1 }
+                        else if (x - right).abs() <= 28. { 1 }
+                        else { 0 };
+                    self.edge = side;
                     self.fit_town(self.post.data["preferences"]["scale"].as_f64().unwrap_or(1.), self.panel_open);
+                    self.remember_position();
+                    if side != 0 { event("pet-edge", json!(side), "pet"); }
                 }
                 Value::Null
             }
@@ -1288,7 +1349,11 @@ impl Service {
                         self.resize(1.);
                         self.broadcast();
                     }
-                    "menu.11" => self.home(),
+                    "menu.11" => {
+                        self.area=self.primary.clone();
+                        self.home();
+                        let _ = std::fs::remove_file(self.profile.join("pet-position.json"));
+                    },
                     "menu.13" => {
                         effect("exit", json!({}), "pet");
                         return false;
@@ -1521,7 +1586,7 @@ pub fn run() -> Result<(), String> {
     if cfg!(target_os = "macos") {
         effect("all-workspaces", json!({"value":true}), "pet");
     }
-    service.home();
+    service.restore_position();
     effect("show", json!({"focus":false}), "pet");
     effect("ignore", json!({"value":true}), "pet");
     service.broadcast();
